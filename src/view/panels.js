@@ -5,10 +5,10 @@ import { storage } from './util.js';
 
 const HOW = `<div class="nd-how"><div><h3>At the plate</h3><p>Move the mouse to put the gold circle where the ball will cross. On Rookie a white cross marks the spot: swing as the ring closes on it.</p><p><kbd>Left click</kbd> or <kbd>Space</kbd> swings. <kbd>Right click</kbd> or <kbd>Shift</kbd> swings for power with a smaller circle, shown by the dashed ring.</p><p>Your aim locks when you click. Swing just before the ball reaches the plate: too early or too late means weak contact or a miss. Let bad pitches go by.</p></div>
 <div><h3>On the mound</h3><p>Choose a pitch with <kbd>1</kbd> to <kbd>4</kbd> and aim with the mouse.</p><p>Click once to start the meter and again to stop it in the striped band. Missing the band costs accuracy.</p><p>The bar under each pitch shows how ready the hitter is for it. Change speed and location to fool him.</p><p>A tired arm loses speed and control.</p></div></div>
-<p class="sub"><b>Esc</b> or <b>P</b> pauses, <b>M</b> mutes, <b>Enter</b> skips a wait. Fielding and running are automatic.</p>`;
+<p class="sub"><b>Esc</b> or <b>P</b> pauses, <b>M</b> mutes, <b>Enter</b> skips a wait. Fielding and running are automatic: click during a play to speed it up.</p>`;
 const HOW_TOUCH = `<div class="nd-how"><div><h3>At the plate</h3><p>Drag a thumb anywhere to move the gold circle to where the ball will cross. On Rookie a white cross marks the spot.</p><p>Press <kbd>Swing</kbd> just before the ball reaches the plate, as the ring closes. <kbd>Power</kbd> hits harder with a smaller circle, shown by the dashed ring.</p><p>Too early or too late means weak contact or a miss. Let bad pitches go by.</p></div>
 <div><h3>On the mound</h3><p>Pick a pitch and drag to aim it.</p><p>Press <kbd>Throw</kbd> to start the meter and <kbd>Stop</kbd> in the striped band. Missing the band costs accuracy.</p><p>The bar under each pitch shows how ready the hitter is for it. Change speed and location to fool him.</p><p>A tired arm loses speed and control.</p></div></div>
-<p class="sub">Fielding and running are automatic.</p>`;
+<p class="sub">Fielding and running are automatic. Tap the field during a play to speed it up.</p>`;
 const QUALITY = '<span>Graphics</span><div class="nd-seg" data-k="q"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="high">High</button></div>';
 const SOUND = '<span>Sound</span><div class="nd-seg" data-k="snd"><button data-v="on">On</button><button data-v="off">Off</button></div>';
 

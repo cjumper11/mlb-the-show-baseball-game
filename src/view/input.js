@@ -1,5 +1,5 @@
 // Mouse and keyboard to game.input. Only the canvas receives aiming and swing clicks, so the HUD can never swing the bat.
-export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, onMeter, onTouch, pitchTypes }) {
+export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, onMeter, onTouch, onHurry, pitchTypes }) {
   let game = null, enabled = false, nx = 0, ny = 0, moved = false;
   const p = { x: 0, y: 0 };
   // A finger drags the aim from wherever it lands, so it never covers the spot being aimed at.
@@ -35,6 +35,7 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
   function act(kind) {
     const s = game.state;
     if (s.phase === 'result' || s.phase === 'halfBreak') { if (s.phaseT > 0.4) onSkip(); return; }
+    if (s.phase === 'inPlay') { if (s.phaseT > 1.1) onHurry?.(); return; }
     if (s.userRole === 'bat') game.input.swing(kind); else if (kind === 'normal' || s.meter.active) { onMeter(); game.input.meterPress(); }
   }
   const live = () => game && enabled;
@@ -56,6 +57,7 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
       if (!live()) return;
       const ph = game.state.phase;
       if (ph === 'result' || ph === 'halfBreak') { if (game.state.phaseT > 0.4) onSkip(); }
+      if (ph === 'inPlay' && game.state.phaseT > 1.1) onHurry?.();
       if (finger.id === null) { finger.id = e.pointerId; finger.x = e.clientX; finger.y = e.clientY; }
       return;
     }
@@ -73,7 +75,7 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
     if (k === ' ' || k === 'Enter' || k === 'Shift') {
       e.preventDefault();
       if (e.repeat) return;
-      if (k === 'Enter') { if ((game.state.phase === 'result' || game.state.phase === 'halfBreak') && game.state.phaseT > 0.15) onSkip(); } else act(k === ' ' ? 'normal' : 'power');
+      if (k === 'Enter') { if (game.state.phase === 'inPlay') act('normal'); else if ((game.state.phase === 'result' || game.state.phase === 'halfBreak') && game.state.phaseT > 0.15) onSkip(); } else act(k === ' ' ? 'normal' : 'power');
     } else if (!e.repeat && keyToPitch.has(k) && game.state.userRole === 'pitch') { game.input.selectPitch(keyToPitch.get(k)); audio.ui(); }
   };
   const noMenu = (e) => e.preventDefault();

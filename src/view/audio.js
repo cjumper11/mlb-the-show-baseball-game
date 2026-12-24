@@ -73,11 +73,13 @@ export function createAudio() {
     crack(q) {
       if (!ready()) return;
       const k = clamp(q, 0, 1);
-      burst('highpass', 1500 + k * 900, 0.7, 0.35 + k * 0.5, 0.03 + k * 0.02);
-      burst('bandpass', 780 + k * 620, 5, 0.9 + k * 1.3, 0.06 + k * 0.08);
-      tone('triangle', 560 + k * 560, 330 + k * 340, 0.25 + k * 0.4, 0.05 + k * 0.09);
-      tone('sine', 190, 80, 0.35 + k * 0.35, 0.09);
-      if (k > 0.65) burst('bandpass', 1500, 3, 0.22 * k, 0.16, { delay: 0.17 }); // slap back off the stands
+      // A real solid hit is a half-millisecond knock centred near 500 Hz with almost no ring, so the weight sits at 500 to 1000 Hz and dies fast.
+      burst('highpass', 2600, 0.7, 0.5 + k * 0.5, 0.008);
+      burst('bandpass', 620 + k * 240, 1.4, 2.2 + k * 1.6, 0.022 + k * 0.012);
+      burst('bandpass', 1350 + k * 300, 2.2, 0.3 + k * 0.9, 0.03);
+      tone('sine', 520 + k * 120, 430, 0.35 + k * 0.55, 0.045);
+      tone('sine', 185, 90, 0.3 + k * 0.3, 0.07);
+      if (k > 0.65) burst('bandpass', 900, 0.8, 0.2 * k, 0.2, { delay: 0.16 }); // slap back off the stands
       if (k < 0.3) burst('lowpass', 460, 1, 0.7, 0.09);
     },
     /** Extra weight for a squared-up ball: a chest thump and a bright ring on top of the crack. */

@@ -54,7 +54,7 @@ export function createView(container, { constants }) {
   const audio = createAudio();
   const quality = createQuality(renderer, { field, stadium });
 
-  let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false;
+  let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
   let swingTint = 'good';
   const nearest = { x: 0, z: 0 };
@@ -76,7 +76,7 @@ export function createView(container, { constants }) {
   const replay = createReplay(ui, { players, ball, cam, fx, audio, hud, onParty: () => stadium.cheer(1) });
   const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
   const input = createInput(canvas, {
-    camera: cam, audio, pitchTypes, onTouch: () => touch.enable(), onMute: mute, onSkip: skip, onMeter: () => { queued = true; },
+    camera: cam, audio, pitchTypes, onTouch: () => touch.enable(), onHurry: () => { hurry = true; }, onMute: mute, onSkip: skip, onMeter: () => { queued = true; },
     onPause: () => { if (game && game.state.phase !== 'gameOver') view.onPause?.(); },
   });
 
@@ -137,6 +137,7 @@ export function createView(container, { constants }) {
     if (slowT > 0 && !paused) slowT = Math.max(0, slowT - dt);
     if (phase !== 'inPlay' && phase !== 'result') slowT = 0;
     view.timeScale = slowT <= 0 ? 1 : slowT >= slowDur ? slowTo : lerp(1, slowTo, slowT / slowDur);
+    if (phase !== 'inPlay') hurry = false; else if (hurry && slowT <= 0) view.timeScale = 2.6;
     if (replay.active) view.timeScale = 0;
   }
 
