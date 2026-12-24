@@ -194,6 +194,7 @@ export function createView(container, { constants }) {
       const { text, detail } = s.lastResult, team = s.half === 'top' ? s.teams.away : s.teams.home;
       if (!homer) { const minor = MINOR.test(text); hud.callout(text, minor ? '' : detail, minor ? '' : 'big', team.primary, minor ? 1.1 : 2.1); }
     } else if (ph !== 'result' && ph !== 'inPlay') hud.clearCallout();
+    if (ph === 'halfBreak') { zone.clearCall(); hud.clearSwing(); } // the last swing must not hang over the mound
     if (ph === 'halfBreak') panels.inningBreak(s, skip); else if (panels.hasBreak) panels.inningBreak(null);
     if (ph === 'result' && homer && !reduced) { cutT = CUT * 2; cutTo = 'trot'; }
     if (ph === 'prePitch' || ph === 'halfBreak') { cutTo = 'home'; cutT = cam.mode === 'trot' || (cam.mode === 'play' && (reduced || cam.distanceHome > 90)) ? CUT * 2 : 0; }

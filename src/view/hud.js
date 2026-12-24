@@ -111,6 +111,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
       cls(call, 'on', false); void call.offsetWidth; cls(call, 'on', true); callOff = now + seconds;
     },
     clearRead() { readOff = 0; },
+    clearSwing() { readOff = timeOff = 0; },
     clearCallout() { callOff = 0; },
     notePitch(role) { if (role === 'bat') storage.set('hintBat', ++seenBat); else storage.set('hintPit', ++seenPit); },
     /** queued: the meter was asked for but players are still getting set */
