@@ -43,9 +43,12 @@ export function createPlayers(scene) {
     barrel: { on: false, t: 0, a: null, b: null },
     jam: 0,
     opts,
-    /** Build every shape a level needs. The close-up hitter takes longest, so he is made in slices by warm(). */
-    prepare() { for (const k of ['bat', 'field', 'catcher', 'run']) for (let l = 1; l < 3; l++) for (const lefty of [false, true]) bodyGeometry(k, l, lefty); },
-    /** One slice of work; true when done. Call only when a short hitch does not matter. */
+    /** Builds every shape needed to start, a part at a time, yielding the share done. */
+    * prepare() {
+      const jobs = [...(opts.most ? [] : [['bat', 0]]), ['field', 2], ['bat', 2], ['catcher', 2], ['run', 2], ['fan', 2], ['fanCap', 2], ['bat', 1], ['field', 1], ['catcher', 1], ['run', 1]];
+      for (let i = 0; i < jobs.length; i++) { while (!buildStep(...jobs[i])) yield (i + 0.5) / jobs.length; if (jobs[i][0] !== 'fan' && jobs[i][0] !== 'fanCap') bodyGeometry(jobs[i][0], jobs[i][1], true); yield (i + 1) / jobs.length; }
+    },
+    /** One slice of the close-up hitter, who takes longest and only appears on High; true when done. Call only when a short hitch does not matter. */
     warm() { return opts.most > 0 || isBuilt('bat', 0) || buildStep('bat', 0); },
     clear() { for (const [id, r] of recs) release(id, r); sn = 0; flush(); },
     dispose: disposeLettering,

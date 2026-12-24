@@ -204,7 +204,7 @@ export function createStadium(renderer, scene, { fenceDistance, FENCE_HEIGHT = 1
   city.position.set(0, 100, 0); city.renderOrder = -9;
   scene.add(city);
 
-  const crowd = createCrowd(renderer, scene, seats);
+  let crowd = null, share = 1;
 
   // --- big board in left-centre
   const boardTex = canvasTexture(1024, 448, () => {}, { anisotropy: 8 });
@@ -240,9 +240,11 @@ export function createStadium(renderer, scene, { fenceDistance, FENCE_HEIGHT = 1
   drawBoard(null);
 
   return {
-    drawBoard, setCrowd: (f) => crowd.set(f), crowdCount: crowd.count,
+    drawBoard, setCrowd(f) { share = f; crowd?.set(f); },
+    /** Fill the seats. Separate, because photographing the spectators takes a moment. */
+    populate() { crowd = createCrowd(renderer, scene, seats); crowd.set(share); },
     /** amount 0..1 how much of the crowd is on its feet */
-    cheer: (a) => crowd.cheer(a),
-    update(t, dt, still) { crowd.update(t, dt, still); ribbonTex.offset.x = still ? 0 : (t * 0.03) % 1; },
+    cheer: (a) => crowd?.cheer(a),
+    update(t, dt, still) { crowd?.update(t, dt, still); ribbonTex.offset.x = still ? 0 : (t * 0.03) % 1; },
   };
 }

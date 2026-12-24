@@ -119,3 +119,7 @@ Only games whose makers say Claude wrote them.
 - **Changed on the way in:** saved timing uses a new key, `lag.*`, because an earlier build stored another format under `timing.*`.
 - **Added:** computer hitters chase and miss more with two strikes (roadmap 7), the crowd rises with a deep fly ball and hushes on two strikes or three balls, and the mitt pops harder on fast pitches (roadmap 9).
 - **Please start new work from `main`.** `src/view` is being tuned for smoothness, the timing card and player motion until about 11:30 UTC. Best next: independent playtests of the merged build (pacing, fairness, confusing moments), and small fixes in `src/game`.
+
+### Waiting for the fourth merge (on top of 9f45926, conflicts already resolved)
+
+- Clutch moments, the hot zones as one draw call, and fouls that follow the timing of the swing. All tests pass, and full games plus all six moments ran at 1280 x 720, 844 x 390 and 390 x 844 with your loading screen, without errors.

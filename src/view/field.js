@@ -23,6 +23,16 @@ function relief(n, draw, slope) {
   const t = new THREE.DataTexture(out, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
   return t;
 }
+/** Smooth random blotches, 64 cells across, 4 texels each: far cheaper on a phone than computing them for every pixel. */
+function blotches() {
+  const C = 64, K = 4, n = C * K, rnd = scenery(77), v = Float32Array.from({ length: C * C }, rnd), out = new Uint8Array(n * n), f = (t) => t * t * (3 - 2 * t);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = Math.floor(x / K), j = Math.floor(y / K), u = f((x % K) / K), w = f((y % K) / K), i1 = (i + 1) % C, j1 = (j + 1) % C;
+    out[y * n + x] = 255 * ((v[j * C + i] * (1 - u) + v[j * C + i1] * u) * (1 - w) + (v[j1 * C + i] * (1 - u) + v[j1 * C + i1] * u) * w);
+  }
+  const t = new THREE.DataTexture(out, n, n, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
 const wrap = (n, x, y, r, f) => { for (const ox of [0, -n, n]) for (const oy of [0, -n, n]) if (x + ox > -r && x + ox < n + r && y + oy > -r && y + oy < n + r) f(x + ox, y + oy); };
 const blades = (g, n) => {
   const rnd = scenery(12); g.lineCap = 'round';
@@ -40,11 +50,12 @@ const grains = (g, n) => {
 
 const head = `
 varying vec2 vP; varying vec3 vWN;
-uniform vec3 uGrass, uDirt, uChalk; uniform sampler2D uBlade, uGrain; uniform float uDetail;
-float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
+uniform vec3 uGrass, uDirt, uChalk; uniform sampler2D uBlade, uGrain, uNoise; uniform float uDetail;
+float noise(vec2 p){ return texture2D(uNoise,p*.015625).r; } // 64 cells to a tile
 float box(vec2 p, vec2 h){ vec2 d=abs(p)-h; return max(d.x,d.y); }
 float fill(float d){ return clamp(.5-d/max(fwidth(d),1e-4),0.,1.); }
+// share of a pixel covered by a line of half-width h. The width of a pixel comes from the plain coordinate: abs() has no slope at the middle of the line, which is what makes thin lines break into teeth
+float line(float v, float h, float w){ w=max(w*1.25,1e-4); return clamp((v+h)/w+.5,0.,1.)-clamp((v-h)/w+.5,0.,1.); }
 float stripe(float v){ float w=fwidth(v)*1.2+.012; float t=abs(fract(v)-.5)*2.; return smoothstep(.5-w,.5+w,t)*2.-1.; }`;
 
 const body = `
@@ -99,13 +110,16 @@ slope+=dm*near*normalize(p-vec2(0.,ring==home?0.:-59.)+1e-3)*cos(ring*22.+noise(
 slope+=dm*uDetail*gouge*(vec2(noise(p*5.),noise(p*5.+9.))-.5)*.8;
 
 // --- chalk: laid by hand, thinned where it has been walked on
-float chalk=0., wob=uDetail*(.05*(noise(p*3.)-.5)+.05*(noise(p*11.)-.5));
-chalk=max(chalk,fill(abs(q.y)-.17+wob)*step(3.6,q.x)*step(q.x,329.));
-chalk=max(chalk,fill(abs(q.x)-.17+wob)*step(3.6,q.y)*step(q.y,329.));
-chalk=max(chalk,fill(abs(box(bb,vec2(2.,3.)))-.15+wob));
+float wq=fwidth(q.x), wr=fwidth(q.y), wx=fwidth(p.x), wz=fwidth(p.y);
+float chalk=0., wob=uDetail*clamp(1.2-far*9.,0.,1.)*(.055*(noise(p*1.7)-.5)+.018*(noise(p*9.)-.5)); // the wavering edge is only for close up
+chalk=max(chalk,line(q.y,.17-wob,wr)*step(3.6,q.x)*step(q.x,329.));
+chalk=max(chalk,line(q.x,.17-wob,wq)*step(3.6,q.y)*step(q.y,329.));
+float bx=abs(bb.x), bz=abs(bb.y);
+chalk=max(chalk,line(bx-2.,.15-wob,wx)*(1.-clamp((bz-3.15)/wz+.5,0.,1.)));
+chalk=max(chalk,line(bz-3.,.15-wob,wz)*(1.-clamp((bx-2.15)/wx+.5,0.,1.)));
 vec2 cb=vec2(abs(p.x)-1.8,p.y-5.5);
-chalk=max(chalk,fill(max(abs(cb.x)-.12,abs(cb.y)-2.4)+wob)*.85);
-chalk=max(chalk,fill(abs(q.y+3.)-.13+wob)*step(45.,q.x)*step(q.x,90.));
+chalk=max(chalk,line(cb.x,.12-wob,wx)*(1.-clamp((abs(cb.y)-2.4)/wz+.5,0.,1.))*.85);
+chalk=max(chalk,line(q.y+3.,.13-wob,wr)*step(45.,q.x)*step(q.x,90.));
 float dust=smoothstep(.4,.0,abs(box(bb,vec2(2.,3.))))*.10*dm*uDetail;
 float gone=smoothstep(.36,.70,noise(p*4.3+3.)*.6+gr.b*.4*uDetail+.12*(1.-uDetail))*(.20+.75*feet*smoothstep(3.4,2.,abs(p.y)));
 chalk*=1.-gone*mix(.55,1.,uDetail); chalk=max(chalk,dust*n3*2.);
@@ -136,7 +150,7 @@ function surface(uniforms) {
 
 export function createField(scene, fenceDistance, bases) {
   const blade = relief(512, blades, 0.5), grain = relief(512, grains, 0.5);
-  const uniforms = { uGrass: { value: new THREE.Color('#3f5c2b') }, uDirt: { value: new THREE.Color('#80513a') }, uChalk: { value: new THREE.Color('#dcdcd6') }, uBlade: { value: blade }, uGrain: { value: grain }, uDetail: { value: 1 } };
+  const uniforms = { uGrass: { value: new THREE.Color('#3f5c2b') }, uDirt: { value: new THREE.Color('#80513a') }, uChalk: { value: new THREE.Color('#dcdcd6') }, uBlade: { value: blade }, uGrain: { value: grain }, uNoise: { value: blotches() }, uDetail: { value: 1 } };
   const mat = surface(uniforms), shadowed = (m) => { m.receiveShadow = true; scene.add(m); return m; };
   shadowed(new THREE.Mesh(new THREE.PlaneGeometry(900, 760).rotateX(-Math.PI / 2).translate(0, 0, -260), mat));
 

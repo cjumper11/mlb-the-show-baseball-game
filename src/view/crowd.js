@@ -6,7 +6,7 @@ import { R } from './body.js';
 import { pose } from './poses.js';
 import { scenery, smooth } from './util.js';
 
-const COLS = 8, CW = 96, CH = 192, FW = 4.2, FH = 8.4; // cell size in pixels and in feet
+const SECTIONS = 12, COLS = 8, CW = 96, CH = 192, FW = 4.2, FH = 8.4; // cell size in pixels and in feet
 const sit = (o) => pose({ p: [0, 1.72, 0.1], lf: 0.08, rf: [0.38, 0, -1.55], fl: [-0.38, 0, -1.5], rh: [0.42, 2.0, -1.0], lh: [-0.42, 2.0, -1.0], eo: 0.45, ...o });
 const up = (o) => pose({ p: [0, 3.1, 0], rf: [0.42, 0, 0], fl: [-0.42, 0, 0.05], eo: 0.7, ...o });
 const SEATED = [
@@ -33,7 +33,7 @@ function atlas(renderer) {
   renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false; renderer.shadowMap.enabled = false; renderer.setClearColor(0, 0);
   renderer.setRenderTarget(rt); renderer.clear();
   for (let row = 0; row < 2; row++) for (let i = 0; i < COLS; i++) {
-    f.kind = i % 3 === 1 ? 'fanCap' : 'fan'; f.lod = -1; f.detail(150, 0, 1); f.size = 0.92 + (i % 4) * 0.03; u.uGirth.value.set(0.02 * (i % 3), 0.05 * (i % 3));
+    f.kind = i % 3 === 1 ? 'fanCap' : 'fan'; f.lod = -1; f.detail(150, 0, 2); f.size = 0.92 + (i % 4) * 0.03; u.uGirth.value.set(0.02 * (i % 3), 0.05 * (i % 3));
     f.solve((row ? STANDING : SEATED)[i], 0, 0, 0, ((i * 37) % 9 - 4) * 0.07, 'R', false);
     rt.viewport.set(i * CW, row * CH, CW, CH); rt.scissor.copy(rt.viewport); rt.scissorTest = true; renderer.setRenderTarget(rt); renderer.render(s, cam);
   }
@@ -64,22 +64,27 @@ export function createCrowd(renderer, scene, seats) {
         #include <colorspace_fragment>
         gl_FragColor.rgb=mix(gl_FragColor.rgb,uFog,vF); }`,
   });
-  const g = new THREE.PlaneGeometry(FW, FH).translate(0, FH / 2 - 0.2, 0), mesh = new THREE.InstancedMesh(g, mat, count);
-  const cloth = new Float32Array(count * 3), legs = new Float32Array(count * 3), skin = new Float32Array(count * 3), rn = new Float32Array(count * 2);
-  const order = Array.from({ length: count }, (_, i) => i);
-  for (let i = count - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } // so a lower count thins evenly
-  const pick = (l) => l[Math.floor(rnd() * l.length)];
-  order.forEach((src, i) => {
-    const x = seats[src * 3], y = seats[src * 3 + 1], z = seats[src * 3 + 2], k = 0.5 + rnd() * 0.3;
-    o.position.set(x, y, z); o.rotation.y = Math.atan2(-x, -40 - z); o.scale.set((rnd() < 0.5 ? -1 : 1) * (0.94 + rnd() * 0.12), 0.9 + rnd() * 0.14, 1); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
-    c.set(pick(SHIRTS)).multiplyScalar(k * 0.8).toArray(cloth, i * 3); c.set(pick(TROUSERS)).multiplyScalar(k).toArray(legs, i * 3); c.set(pick(SKINS)).multiplyScalar(k).toArray(skin, i * 3);
-    rn[i * 2] = rnd(); rn[i * 2 + 1] = Math.floor(rnd() * COLS);
+  mat.side = THREE.DoubleSide;
+  // sections of the park are separate batches, so those behind the camera cost nothing
+  const pick = (l) => l[Math.floor(rnd() * l.length)], sections = Array.from({ length: SECTIONS }, () => []);
+  for (let i = 0; i < count; i++) sections[Math.floor(((Math.atan2(seats[i * 3], 60 - seats[i * 3 + 2]) / (2 * Math.PI) + 0.5) * SECTIONS) % SECTIONS)].push(i);
+  const batches = sections.filter((l) => l.length).map((order) => {
+    const n = order.length, g = new THREE.PlaneGeometry(FW, FH).translate(0, FH / 2 - 0.2, 0), mesh = new THREE.InstancedMesh(g, mat, n), box = new THREE.Box3();
+    const cloth = new Float32Array(n * 3), legs = new Float32Array(n * 3), skin = new Float32Array(n * 3), rn = new Float32Array(n * 2);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } // so a lower count thins evenly
+    order.forEach((src, i) => {
+      const x = seats[src * 3], y = seats[src * 3 + 1], z = seats[src * 3 + 2], k = 0.5 + rnd() * 0.3;
+      o.position.set(x, y, z); box.expandByPoint(o.position); o.rotation.y = Math.atan2(-x, -40 - z); o.scale.set((rnd() < 0.5 ? -1 : 1) * (0.94 + rnd() * 0.12), 0.9 + rnd() * 0.14, 1); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
+      c.set(pick(SHIRTS)).multiplyScalar(k * 0.8).toArray(cloth, i * 3); c.set(pick(TROUSERS)).multiplyScalar(k).toArray(legs, i * 3); c.set(pick(SKINS)).multiplyScalar(k).toArray(skin, i * 3);
+      rn[i * 2] = rnd(); rn[i * 2 + 1] = Math.floor(rnd() * COLS);
+    });
+    for (const [name, a, k] of [['aCloth', cloth, 3], ['aLegs', legs, 3], ['aSkin', skin, 3], ['aRnd', rn, 2]]) g.setAttribute(name, new THREE.InstancedBufferAttribute(a, k));
+    mesh.boundingSphere = box.expandByScalar(9).getBoundingSphere(new THREE.Sphere()); scene.add(mesh);
+    return mesh;
   });
-  for (const [n, a, k] of [['aCloth', cloth, 3], ['aLegs', legs, 3], ['aSkin', skin, 3], ['aRnd', rn, 2]]) g.setAttribute(n, new THREE.InstancedBufferAttribute(a, k));
-  mat.side = THREE.DoubleSide; mesh.frustumCulled = false; scene.add(mesh);
   let cheer = 0;
   return {
-    count, set(fraction) { mesh.count = Math.floor(count * fraction); },
+    count, set(fraction) { for (const m of batches) m.count = Math.floor(m.instanceMatrix.count * fraction); },
     cheer(a) { cheer = Math.max(cheer, a); },
     update(t, dt, still) { cheer = Math.max(0, cheer - dt * 0.16); mat.uniforms.uT.value = still ? 0 : t % 10000; mat.uniforms.uCheer.value = smooth(0, 1, cheer); },
   };
