@@ -2,6 +2,8 @@
 
 Ranked by value for effort. First round of research, taken while the hitting rework was still in progress; file references and numbers may have moved.
 
+**Status, 24 December.** Built: items 1, 2, 3, 5, 7, 8 and 11; the calibration half of 4; most of 9 (louder crowd on deep balls, hush on big pitches, mitt pop, new bat and crowd sound) and 18 (lighter scene, quality that steps both ways); part of 6 and 12; and modes A (clutch moments, without the daily seed) and B (home run derby). Tried and left out: 16, because it moved double plays and triples further from real rates. Next: 13 (a first lesson), 15 (more pitch types), 17 (accessibility options), and the optional adaptive level in 4. The tables below describe the game before this work.
+
 **Labels.** **[S]** sourced, link given. **[M]** measured on this code. **[C]** read in the code. **[J]** judgement.
 **Source caveat.** Pages could not be opened from the research environment, so every [S] fact comes from search-result extracts, not a full read of the page. Where a search returned several pages, the link is the most likely one. Check a figure on its page before hard-coding it.
 **Effort.** S: under half a day. M: one to three days. L: more than that. (Human-developer scale, [J].)
