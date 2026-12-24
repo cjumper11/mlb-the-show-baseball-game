@@ -39,7 +39,11 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
   }
   const live = () => game && enabled;
 
+  let touchedAt = -1e9; // browsers replay a tap as a mouse move; that must not drag the aim to the button just tapped
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { touching = true; touchedAt = performance.now(); } }, { capture: true });
+  window.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') touchedAt = performance.now(); }, { capture: true });
   const onMove = (e) => {
+    if (e.pointerType !== 'touch' && performance.now() - touchedAt < 1000) return;
     if (e.pointerType === 'touch') { if (e.pointerId === finger.id) dragTo(e.clientX, e.clientY); return; }
     touching = false;
     const list = e.getCoalescedEvents?.(); // use the newest sample the browser has
