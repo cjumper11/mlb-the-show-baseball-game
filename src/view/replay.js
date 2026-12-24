@@ -60,7 +60,10 @@ export function createReplay(root, { players, ball, cam, fx, audio, hud, onParty
   return {
     get active() { return stage !== ''; },
     get ready() { return !!info && contact > 0 && n > contact + 40; },
+    get showing() { return stage !== '' && stage !== 'in'; },
     get veil() { return veil; },
+    /** Where the shadows should be sharp. */
+    aim(lighting) { if (shot === 0) lighting.aim(0, -4, 16); else lighting.aim(fake.ball.x, fake.ball.z, 62); },
     /** Before each simulation step. Only the user's own at-bats are kept. */
     record(s) {
       if (s.phase === 'pitch' && lastPhase !== 'pitch') { n = 0; contact = over = -1; info = null; }
@@ -107,7 +110,7 @@ export function createReplay(root, { players, ball, cam, fx, audio, hud, onParty
       const b = fake.ball;
       S.view(u, b);
       ball.render(fake, alpha, cam.camera, step / RATE, clock, false);
-      players.render(fake, alpha, step / RATE, clock, cam.camera.position, ball);
+      players.render(fake, alpha, step / RATE, clock, cam.camera, ball);
       fx.swing(players.barrel, '#ffd451', step / RATE);
       if (f >= S.to && stage === 'play') { if (shot + 1 < shots.length) begin(shot + 1); else this.stop(); }
       return false;

@@ -7,15 +7,15 @@ Labels: **[code]** read in the source, **[measured]** run and timed, **[sourced]
 
 Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" means it is on `claude/overnight-gameplay`, tested and ready to merge.
 
-1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: a player with average skill whose clicks land 80 ms late hits .161 on Rookie and .084 on Veteran, and nothing on screen can tell them it is their screen. `game/timing.js` now learns the steady part (median of the last 12 swings, 70% of it, at most 45 ms), saves it per device, and leaves the scatter alone. *Built.* 40 games a row, average player: [measured]
+1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: nothing on screen can tell a player that it is their screen. *Built by the lead (`calibrate.js`); this branch only lets it correct 70% up to 45 ms instead of 50% up to 30.* Average player, 40 games a row: [measured]
 
-   | Steady offset | Rookie before, after | Veteran before, after | Legend before, after |
+   | Clicks land late by | Veteran: off, 30 ms cap, 45 ms cap | Legend | Rookie |
    |---|---|---|---|
-   | none | .480, .469 | .352, .335 | .318, .296 |
-   | 50 ms late | .391, .384 | .200, .297 | .149, .255 |
-   | 80 ms late | .161, .333 | .084, .252 | .066, .175 |
+   | 0 ms | .363, .346, .352 | .286, .261, .266 | .435, .417, .443 |
+   | 50 ms | .199, .266, .300 | .162, .233, .259 | .369, .435, .421 |
+   | 80 ms | .062, .156, .249 | .066, .138, .190 | .142, .323, .353 |
 
-   The "none" row moves only within the noise of 40 games. It touches two lines of `startSwing`; `USER_LEAD` and the windows are unchanged. All three balance tests pass with it.
+   It gives nothing away to a player who has no offset, and mouse plus screen plus browser delay can pass 60 ms on ordinary equipment.
 2. **Make the first home run a moment.** Slow-motion swing, then the ball landing in the seats. *Built (replay).* [judgement; the best Claude-made baseball project also leads with replays]
 3. **A quick mode that starts in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* [measured]
 4. **Show the pitching duel.** The hitter already remembered pitches but the player could not see it, and random pitching worked as well as a plan. *Built (readiness bars and sequencing).* [measured]
@@ -82,7 +82,7 @@ Only games whose makers say Claude wrote them.
 
 - **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
 - **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
-- **Timing that adapts to the player** (`game/timing.js`, two lines in `startSwing`, load and save in `view/index.js`). New tests in `test/timing.test.js`.
+- **Wider timing calibration** (two numbers in `view/calibrate.js`, the clamp in `setTimingShift`).
 - **Hot and cold zones** (`game/scout.js`, one factor in `planSwing`, `view/heat.js`). Tests in `test/pitching.test.js`.
 - **Bat and crowd sound** (`audio.js`, plus one line for the claps in `index.js`).
 
@@ -95,3 +95,12 @@ Only games whose makers say Claude wrote them.
 - **Already done in the hitting rework:** the circle stays up after a swing with the ball mark beside it (4). "Good" is now +/-30 ms, with "Right on time", "Too" and "Way too" early or late, and "Perfect" for squared-up contact (5).
 - **In progress, please avoid large edits:** `src/view` scene, players, lighting and materials (realism pass).
 - **Would help most next:** playtesting pitching variety and pacing in `src/game`, real-person swing timing, and sound.
+
+### Second merge
+
+- **Taken, all of it:** home run replay, derby, readiness bars and sequencing, faster plays on a press, the final report, the new bat sound.
+- **Built from item 1:** timing calibration (`view/calibrate.js`), kept apart for mouse and touch, at most 30 ms.
+- **Balance (item 7):** fixed at the source instead of widening the limits. Batted balls spread more, the computer throws more waste pitches, and squared-up contact is steadier. The original limits hold with all tests passing.
+- **Also new:** presses are timed by when they happened, not by the frame; a swing after the catch now gets an answer; the realistic players, park, light and crowd.
+- **Declined for now:** renaming the repository. That is the owner's decision.
+- **Next, from `docs/ROADMAP.md`:** computer hitters that miss instead of watching (7), the timing card's position (8), crowd sound that follows the ball (9), performance on phones (18).

@@ -50,7 +50,7 @@ export function createTouch(root, { onPress, onEnable }) {
   const main = $(box, '.main'), pow = $(box, '.pow'), tip = $(box, '.tip'), word = $(main, 'span'), sub = $(main, 'small');
   let on = false, seen = 0;
   const bind = (b, kind) => {
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); cls(b, 'down', true); onPress(kind); });
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); cls(b, 'down', true); onPress(kind, e.timeStamp); });
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => cls(b, 'down', false));
     b.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // no zoom, no delayed click
   };

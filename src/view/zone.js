@@ -4,7 +4,7 @@ import { callMark } from './textures.js';
 import { damp } from './util.js';
 
 const over = (o, order) => { o.renderOrder = order; o.material.depthTest = false; o.material.depthWrite = false; o.material.transparent = true; return o; };
-const flat = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, opacity, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+const flat = (color, opacity = 1) => new THREE.MeshBasicMaterial({ toneMapped: false, color, opacity, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
 
 export function createZone(scene, ZONE) {
   const g = new THREE.Group(); scene.add(g);
@@ -42,7 +42,7 @@ export function createZone(scene, ZONE) {
 
   // where the last pitch crossed
   const marks = {};
-  for (const k of ['strike', 'ball', 'foul']) { marks[k] = over(new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ map: callMark(k) })), 12); marks[k].visible = false; g.add(marks[k]); }
+  for (const k of ['strike', 'ball', 'foul']) { marks[k] = over(new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ map: callMark(k), toneMapped: false })), 12); marks[k].visible = false; g.add(marks[k]); }
   let markT = 0, live = null, show = 0;
 
   return {

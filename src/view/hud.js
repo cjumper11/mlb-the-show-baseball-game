@@ -100,6 +100,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
         const inches = (v) => `${Math.max(1, Math.round(Math.abs(v) * 12))} in`;
         why = a.off < 0.5 ? 'Aim was on the ball' : Math.abs(a.dy) >= Math.abs(a.dx) ? `Aimed ${inches(a.dy)} too ${a.dy > 0 ? 'low' : 'high'}` : `Aimed ${inches(a.dx)} too far ${a.dx > 0 ? 'left' : 'right'}`;
       }
+      if (!a && kind === 'miss') why = 'The ball was already past';
       const blame = !best && a && a.off > 1 && e.timing === 'good'; // timing was fine, so lead with the aim
       text(tw, blame ? why : label); text(tms, blame ? '' : `${Math.abs(Math.round(ms))} ms`); text(twhy, blame ? label : why);
       time.className = `nd-time nd-panel ${best ? 'best' : blame ? 'aim' : e.timing}`; void time.offsetWidth; cls(time, 'pop', true);

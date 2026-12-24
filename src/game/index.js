@@ -1,7 +1,6 @@
 import {
   CATCH_Z, DIFFICULTY, PATH_POINTS, PITCH_TYPES, SWING_CONTACT, CPU_WINDOW, USER_LEAD, USER_SWING_START, WINDUP_RELEASE, clamp, inZone,
 } from './constants.js';
-import { createTiming } from './timing.js';
 import { createRng } from './rng.js';
 import { createTeams } from './teams.js';
 import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
@@ -18,12 +17,11 @@ import {
 
 export { BASES, ZONE, FENCE_HEIGHT, fenceDistance, PITCH_TYPES } from './constants.js';
 
-const CPU_WAIT = 1.5, OPENING_WAIT = 2.5, SETTLE_LIMIT = 4;
+const CPU_WAIT = 1.15, LATE_ANSWER = 0.35, OPENING_WAIT = 2.5, SETTLE_LIMIT = 4;
 const PITCH_IDS = new Set(PITCH_TYPES.map((p) => p.id));
 const PITCH_NAME = Object.fromEntries(PITCH_TYPES.map((p) => [p.id, p.name]));
 
 export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode = 'game' } = {}) {
-  const timing = createTiming();
   const rng = createRng(seed);
   const base = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran, level = mode === 'derby' ? derbyLevel(base) : base;
   const teams = createTeams();
@@ -190,23 +188,35 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     addFatigue(pitcher);
     creditPitcher(state.boxScore, fieldingSide(state), { pitches: 1 });
     cpuSwing = user ? planSwing({ state, pitch: state.pitch, history, batter: state.batter, profile: level.cpuBat, rng }) : null;
-    caughtBall = false; ballHolder = null;
+    caughtBall = lateDone = false; ballHolder = null;
     pitchPosition(state.pitch, 0, state.ball);
     state.ball.visible = true;
     state.guide = null;
     setPhase('pitch');
     emit({ type: 'pitchReleased', mph: state.pitch.mph, pitchType: intent.type, setup: user && history.length ? setup(history, state.pitch) : null });
   }
-  function startSwing(kind) {
+  const pressAge = (age) => (Number.isFinite(age) ? clamp(age, -0.01, 0.05) : 0);
+  let lateDone = false;
+  let timingShift = 0; // the player's own steady delay, learned by the view
+  /** A press after the catch changes nothing, but it is still answered with a swing and a time. */
+  function lateSwing(kind) {
+    const s = state;
+    if (s.phase !== 'result' || !s.pitch || s.swing || !caughtBall || lateDone || s.phaseT > LATE_ANSWER) return false;
+    lateDone = true;
+    if (!batterActor.leaving && batterActor.role === 'batter') setAction(batterActor, 'swing', true);
+    emit({ type: 'lateSwing', kind, timing: 'late', timingMs: Math.round((s.pitch.t + s.phaseT + USER_LEAD - s.pitch.duration) * 1000) });
+    return true;
+  }
+  /** age: seconds between the last simulated moment and the real press. */
+  function startSwing(kind, age = 0) {
     const { pitch, pci } = state, user = state.userRole === 'bat', from = user ? USER_SWING_START : 0;
-    const err = pitch.t + (user ? USER_LEAD - timing.offset : SWING_CONTACT) - pitch.duration;
-    if (user) timing.learn(err);
+    const err = pitch.t + age + (user ? USER_LEAD + timingShift : SWING_CONTACT) - pitch.duration;
     const dx = user ? pitch.plateX - pci.x : cpuSwing.dx, dy = user ? pitch.plateY - pci.y : cpuSwing.dy;
     // Aim is locked at the press. aimX/aimY is where the barrel goes: onto the ball whenever the circle reaches it.
     const reach = pci.r * (kind === 'power' ? POWER_PCI : 1) * PCI_REACH;
     const reached = !user || Math.hypot(dx, dy) * (1 - level.assist) <= reach;
     state.swing = {
-      type: kind, t: from, pressedAt: pitch.t, done: false, err, dx, dy,
+      type: kind, t: from - age, pressedAt: pitch.t + age, done: false, err, dx, dy,
       aimX: pci.x, aimY: pci.y, aimZ: 0,
     };
     if (reached) { // early meets the ball out in front, late deep over the plate
@@ -214,7 +224,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
       Object.assign(state.swing, { aimX: at.x, aimY: at.y, aimZ: at.z });
     }
     setAction(batterActor, 'swing', true);
-    batterActor.actionT = from;
+    batterActor.actionT = Math.max(0, from - age);
     emit({ type: 'swing', kind });
   }
   /** Ball minus circle centre in feet, and how far off that is as a share of the circle. */
@@ -332,8 +342,9 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
       if (meterT >= 2) stopMeter();
     }
   }
-  function stopMeter() {
+  function stopMeter(age = 0) {
     const m = state.meter, s = state.pitchSel;
+    meterT = Math.max(0, meterT + age / level.meterTime); m.value = meterT <= 1 ? meterT : Math.max(0, 2 - meterT);
     const miss = Math.max(0, Math.abs(m.value - m.target) - m.window) / 0.4;
     beginWindup({ type: s.type, aimX: s.aimX, aimY: s.aimY, miss });
   }
@@ -358,7 +369,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
       emit({ type: 'catch' });
     }
     // A late swing meets the ball just before the glove, so late has the same forgiveness as early.
-    const lateReach = ball.z >= CATCH_Z - 1 && state.swing?.t >= (state.userRole === 'bat' ? USER_SWING_START : SWING_CONTACT - 0.03);
+    const lateReach = ball.z >= CATCH_Z - 1 && (state.userRole === 'bat' || state.swing?.t >= SWING_CONTACT - 0.03);
     if (state.swing && !state.swing.done && (state.swing.t >= SWING_CONTACT - 1e-9 || lateReach)) {
       resolveContact();
       if (state.phase !== 'pitch') return;
@@ -420,25 +431,28 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
         if (!Number.isFinite(x) || !Number.isFinite(y) || (state.swing && state.phase === 'pitch')) return;
         state.pci.x = clamp(x, -1.7, 1.7); state.pci.y = clamp(y, 0.5, 4.6);
       },
-      swing(kind = 'normal') {
-        // Only a live pitch can be swung at; presses during the windup or after it crosses are ignored.
-        if (state.userRole !== 'bat' || state.phase !== 'pitch' || state.swing || caughtBall) return;
-        startSwing(derby || kind === 'power' ? 'power' : 'normal'); // nobody bunts in a derby
+      swing(kind = 'normal', age = 0) {
+        // Only a live pitch can be swung at. Presses in the windup are ignored; just after the catch they get an answer but no swing.
+        if (state.userRole !== 'bat') return false;
+        if (state.phase !== 'pitch' || caughtBall) return lateSwing(kind);
+        if (state.swing) return false;
+        startSwing(derby || kind === 'power' ? 'power' : 'normal', pressAge(age));
+        return true; // nobody bunts in a derby
       },
+      setTimingShift(seconds) { timingShift = Number.isFinite(seconds) ? clamp(seconds, -0.045, 0.045) : 0; },
       selectPitch(id) { if (PITCH_IDS.has(id) && !state.meter.active) state.pitchSel.type = id; },
       setAim(x, y) {
         if (!Number.isFinite(x) || !Number.isFinite(y) || state.meter.active) return; // the target locks once the meter runs
         state.pitchSel.aimX = clamp(x, -1.7, 1.7); state.pitchSel.aimY = clamp(y, 0.6, 4.5);
       },
-      meterPress() {
+      meterPress(age = 0) {
         if (state.userRole !== 'pitch' || state.phase !== 'prePitch') return;
-        if (state.meter.active) stopMeter(); else meterQueued = true; // starts as soon as everyone is set
+        if (state.meter.active) stopMeter(pressAge(age)); else meterQueued = true; // starts as soon as everyone is set
       },
       skip() {
         if ((state.phase === 'result' || state.phase === 'halfBreak') && state.phaseT > 0.3) resultTime = Math.min(resultTime, state.phaseT);
       },
     },
-    timing,
     /** Test hooks; not part of the view contract. */
     debug: { get play() { return play; }, get fielders() { return fielders; }, runnerActors },
   };

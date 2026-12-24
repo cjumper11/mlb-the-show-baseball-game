@@ -61,8 +61,8 @@ export function createFx(scene, reduced) {
   }
 
   // impact: an expanding ring and a spray of sparks from the point of contact
-  const ringM = new THREE.MeshBasicMaterial({ color: '#ffe9a6', transparent: true, depthTest: false, depthWrite: false, opacity: 0, side: THREE.DoubleSide });
-  const shock = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64), ringM); shock.visible = false; shock.renderOrder = 21; scene.add(shock);
+  const ringM = new THREE.MeshBasicMaterial({ color: '#ffe9a6', transparent: true, depthTest: false, depthWrite: false, opacity: 0, side: THREE.DoubleSide, toneMapped: false });
+  const shock = new THREE.Mesh(new THREE.RingGeometry(0.965, 1, 64), ringM); shock.visible = false; shock.renderOrder = 21; scene.add(shock);
   const SN = 64, sd = new Float32Array(SN * 3), ss = new Float32Array(SN);
   for (let i = 0; i < SN; i++) { const a = rnd() * Math.PI * 2, r = 4 + rnd() * 11; sd[i * 3] = Math.cos(a) * r; sd[i * 3 + 1] = Math.sin(a) * r * 0.8 + 2.5; sd[i * 3 + 2] = -rnd() * 14; ss[i] = rnd(); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sd, 3)); sg.setAttribute('s', new THREE.BufferAttribute(ss, 1));
@@ -71,7 +71,7 @@ export function createFx(scene, reduced) {
     uniforms: { t: { value: 9 }, px: { value: 720 }, o: { value: new THREE.Vector3() }, n: { value: 1 } },
     vertexShader: `attribute float s; uniform float t,px,n; uniform vec3 o; varying float v;
       void main(){ float u=t/(.28+s*.3); v=u<1.&&s<n?1.-u:0.; vec3 p=o+position*(1.-exp(-t*5.))*.32-vec3(0.,9.*t*t,0.);
-        gl_Position=v>0.?projectionMatrix*viewMatrix*vec4(p,1.):vec4(2.,2.,2.,1.); gl_PointSize=px/720.*(3.+7.*v*s+2.); }`,
+        gl_Position=v>0.?projectionMatrix*viewMatrix*vec4(p,1.):vec4(2.,2.,2.,1.); gl_PointSize=px/720.*(2.+4.5*v*s); }`,
     fragmentShader: 'varying float v; void main(){ if(length(gl_PointCoord-.5)>.5) discard; gl_FragColor=vec4(mix(vec3(1.,.55,.15),vec3(1.,.97,.8),v),v);\n#include <colorspace_fragment>\n}',
   });
   const sparks = new THREE.Points(sg, sm); sparks.frustumCulled = false; sparks.visible = false; sparks.renderOrder = 22; scene.add(sparks);

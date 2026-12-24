@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CSS } from './style.js';
 import { cls, el } from './dom.js';
 import { clamp, lerp, storage } from './util.js';
+import { createCalibration } from './calibrate.js';
 import { createField } from './field.js';
 import { createStadium } from './stadium.js';
 import { createPlayers } from './players.js';
@@ -14,6 +15,7 @@ import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { createPanels } from './panels.js';
 import { createInput } from './input.js';
+import { createLighting } from './lighting.js';
 import { createQuality } from './quality.js';
 import { TOUCH_CSS, createTouch } from './touch.js';
 import { REPLAY_CSS, createReplay } from './replay.js';
@@ -42,23 +44,24 @@ export function createView(container, { constants }) {
     throw err;
   }
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#050912');
-  scene.add(new THREE.HemisphereLight('#c9d8ff', '#4a5a44', 1.55));
-  const key = new THREE.DirectionalLight('#fff6e6', 1.9); key.position.set(-80, 120, 90); scene.add(key);
-  const rim = new THREE.DirectionalLight('#cfe0ff', 1.15); rim.position.set(110, 130, -190); scene.add(rim);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.22;
+  const lighting = createLighting(renderer, scene);
+  scene.fog = new THREE.FogExp2('#1d2942', 0.00062); // night air over a lit park
 
   const field = createField(scene, constants.fenceDistance, constants.BASES);
-  const stadium = createStadium(scene, constants);
+  const stadium = createStadium(renderer, scene, constants);
   const players = createPlayers(scene);
   const ball = createBall(scene, constants.fenceDistance);
   const zone = createZone(scene, constants.ZONE), heat = createHeat(scene, constants.ZONE);
   const fx = createFx(scene, reduced);
   const cam = createCamera(reduced);
   const audio = createAudio();
-  const quality = createQuality(renderer, { field, stadium });
+  const quality = createQuality(renderer, { field, stadium, lighting, players });
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
-  let swingTint = 'good';
+  const calibration = createCalibration(storage);
+  let swingTint = 'good', shiftUsed = 0;
   const nearest = { x: 0, z: 0 };
 
   const view = {
@@ -83,7 +86,7 @@ export function createView(container, { constants }) {
     onPause: () => { if (game && game.state.phase !== 'gameOver') view.onPause?.(); },
   });
 
-  const touch = createTouch(ui, { onPress: (kind) => input.press(kind), onEnable: () => { hud.setTouch(); panels.setTouch(); } });
+  const touch = createTouch(ui, { onPress: (kind, stamp) => input.press(kind, stamp), onEnable: () => { hud.setTouch(); panels.setTouch(); } });
   if (window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) touch.enable();
   function resize() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
@@ -105,11 +108,9 @@ export function createView(container, { constants }) {
     hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = false; cutT = 0;
     audio.duck(false);
   }
-  const timingKey = () => 'timing.' + (touch.on ? 'touch' : 'mouse'); // a finger and a mouse are late by different amounts
   function attach(g) {
     resetVisuals();
     game = g; input.attach(g); report.reset();
-    g.timing.load(storage.get(timingKey(), '').split(','));
     hud.root.hidden = false;
     cam.home(true);
     audio.bed(0.5);
@@ -153,10 +154,12 @@ export function createView(container, { constants }) {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       report.note(e, s, userBats);
-      if (e.type === 'swing' && userBats) storage.set(timingKey(), game.timing.save().join(','));
       switch (e.type) {
-        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
-        case 'swing': audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
+        case 'pitchReleased': game.input.setTimingShift(shiftUsed = calibration.shift(input.device)); lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
+        case 'swing':
+          if (userBats && s.swing) { calibration.add(input.device, s.swing.err, shiftUsed); }
+          audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
+        case 'lateSwing': audio.whoosh(); audio.miss(); hud.timing(e, 'miss'); break;
         case 'whiff': if (userBats) audio.miss(); break;
         case 'contact':
           hit = e; ball.onContact();
@@ -253,6 +256,7 @@ export function createView(container, { constants }) {
       alpha = clamp(alpha, 0, 1);
       const t = Math.max(0, (steps + alpha - 1) * STEP), gdt = clamp(t - clock, 0, 0.1);
       clock = Math.max(clock, t);
+      input.frame(document.timeline?.currentTime ?? performance.now(), (1 - alpha) * STEP);
       if (s.phase !== lastPhase) { enterPhase(s); lastPhase = s.phase; }
       if (s.userRole !== lastRole) { lastRole = s.userRole; input.refresh(); }
       stadium.drawBoard(s);
@@ -274,7 +278,7 @@ export function createView(container, { constants }) {
       if (cutT > 0) { const was = cutT; cutT = Math.max(0, cutT - dt); if (was > CUT && cutT <= CUT) { if (cutTo === 'trot') cam.trot(); else cam.home(true); } }
       const v = Math.round((1 - Math.abs(cutT / CUT - 1)) * 50) / 50; if (v !== veilShown) { veilShown = v; veil.style.opacity = v; }
       cam.update(dt * Math.max(view.timeScale, 0.06), s, ball, findNear(s), homer, cutT > CUT, cam.mode === 'trot' ? hitterOf(s) : null);
-      ball.hold(players.render(s, alpha, gdt, clock, cam.camera.position, ball), gdt);
+      ball.hold(players.render(s, alpha, gdt, clock, cam.camera, ball), gdt);
       fx.swing(players.barrel, SWING_COLOUR[swingTint], dt);
       zone.update(s, dt, cam.atPlate); heat.update(s, dt, cam.atPlate);
       hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
@@ -288,6 +292,9 @@ export function createView(container, { constants }) {
     } else cam.update(frameDt, null, ball, null, false);
     fx.update(dt); stadium.update(uiClock, dt, reduced);
     quality.frame(frameDt, !s || (s.phase !== 'pitch' && s.phase !== 'windup'));
+    if (!s || (s.phase !== 'pitch' && s.phase !== 'windup' && s.phase !== 'inPlay')) players.warm();
+    // shadow maps cover plate to mound while pitching, and the area around the ball once it is hit
+    if (replay.showing) replay.aim(lighting); else if (cam.mode === 'home' || !s) lighting.aim(0, -27, 41); else if (cam.mode === 'trot') { const h = hitterOf(s); lighting.aim(h?.x ?? 0, h?.z ?? 0, 16); } else lighting.aim(cam.focus.x, cam.focus.z, 62);
     renderer.render(scene, cam.camera);
   }
   return view;

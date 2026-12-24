@@ -1,11 +1,14 @@
 // Keeps one Figure per game actor: interpolation, action blending, run cycle, fades.
-import { createPools } from './parts.js';
-import { Figure, disposeNumbers } from './figure.js';
+import * as THREE from 'three';
+import { Figure } from './figure.js';
+import { disposeLettering } from './kit.js';
+import { bodyGeometry, buildStep, isBuilt } from './body.js';
+import { softDot } from './textures.js';
 import { I, N, actionPose, aimSwing, loadPose, runLayer, swingMood } from './poses.js';
 import { clamp, damp, lerp, smooth, wrapAngle } from './util.js';
 import { moundHeight } from './field.js';
 
-const MAX = 22, STEP = 1 / 120, SNAP2 = 3 * 3, BOX_X = 3.1;
+const MAX = 16, STEP = 1 / 120, SNAP2 = 3 * 3, BOX_X = 3.1;
 const BLEND = { swing: 0.05, windup: 0.18, throw: 0.09, catch: 0.12, field: 0.16, celebrate: 0.3, run: 0.16 };
 
 class Rec {
@@ -21,9 +24,15 @@ class Rec {
 }
 
 export function createPlayers(scene) {
-  const { pools, flush } = createPools(scene, MAX);
   const free = [], recs = new Map();
-  for (let i = MAX - 1; i >= 0; i--) free.push(new Rec(new Figure(pools, i, scene)));
+  for (let i = 0; i < MAX; i++) free.push(new Rec(new Figure(scene)));
+  // contact shade: a wide patch under the hips and a tight one under each foot, so nobody floats even without shadow maps
+  const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: softDot('0,0,0'), transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -10 }), MAX * 3);
+  shade.frustumCulled = false; shade.renderOrder = 1; shade.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(shade);
+  const sm = shade.instanceMatrix.array; let sn = 0;
+  function patch(x, y, z, r) { const q = sn++ * 16; sm.fill(0, q, q + 16); sm[q] = r; sm[q + 5] = 1; sm[q + 10] = r; sm[q + 12] = x; sm[q + 13] = y; sm[q + 14] = z; sm[q + 15] = 1; }
+  function flush() { shade.count = sn; shade.instanceMatrix.needsUpdate = true; }
+  const opts = { fine: 1, most: 0, height: 720, real: true }; // set by the quality level
   let frame = 0;
   const held = { on: false, x: 0, y: 0, z: 0 }; // where the fielder with the ball is holding it
   const release = (id, r) => { r.fig.hide(); recs.delete(id); free.push(r); };
@@ -33,8 +42,13 @@ export function createPlayers(scene) {
     /** Barrel of the bat being swung right now, for the trail. */
     barrel: { on: false, t: 0, a: null, b: null },
     jam: 0,
-    clear() { for (const [id, r] of recs) release(id, r); flush(); },
-    dispose: disposeNumbers,
+    opts,
+    /** Build every shape a level needs. The close-up hitter takes longest, so he is made in slices by warm(). */
+    prepare() { for (const k of ['bat', 'field', 'catcher', 'run']) for (let l = 1; l < 3; l++) for (const lefty of [false, true]) bodyGeometry(k, l, lefty); },
+    /** One slice of work; true when done. Call only when a short hitch does not matter. */
+    warm() { return opts.most > 0 || isBuilt('bat', 0) || buildStep('bat', 0); },
+    clear() { for (const [id, r] of recs) release(id, r); sn = 0; flush(); },
+    dispose: disposeLettering,
     beforeStep(actors) {
       for (let i = 0; i < actors.length; i++) {
         const a = actors[i], r = recs.get(a.id);
@@ -42,8 +56,9 @@ export function createPlayers(scene) {
       }
     },
     /** dt is game time covered by this frame; still = paused */
-    render(state, alpha, dt, clock, cam, ball) {
-      frame++;
+    render(state, alpha, dt, clock, camera, ball) {
+      frame++; sn = 0;
+      const cam = camera.position, zoom = (6.3 * opts.height) / (2 * Math.tan((camera.fov * Math.PI) / 360));
       const actors = state.actors;
       held.on = false; this.barrel.on = false;
       for (let i = 0; i < actors.length; i++) {
@@ -56,7 +71,7 @@ export function createPlayers(scene) {
         }
         r.seen = frame;
         const role = a.role, kind = role === 'batter' ? 'bat' : role === 'runner' ? 'run' : role === 'C' ? 'catcher' : 'field';
-        if (r.kindOf !== kind || r.num !== a.number) { r.kindOf = kind; r.num = a.number; r.fig.dress(state.teams[a.team], a.team === 'home', a.number, kind, a.id); }
+        if (r.kindOf !== kind || r.num !== a.number) { r.kindOf = kind; r.num = a.number; r.fig.dress(state.teams[a.team], a.team === 'home', a.number, kind, a.id, a.hand === 'L'); }
 
         // position, snapping when the game relocates someone
         let dx = a.x - r.px, dz = a.z - r.pz;
@@ -119,7 +134,7 @@ export function createPlayers(scene) {
           if (d < 7 && ball.y < 10 && (a.action === 'catch' || a.action === 'field' || a.action === 'run')) {
             wantTrack = smooth(7, 3.5, d);
             const c = Math.cos(r.face), s = Math.sin(r.face), k = r.track, sg = a.hand === 'L' ? -1 : 1;
-            w[I.lhx] = lerp(w[I.lhx], (bx * c + bz * s) * sg, k); w[I.lhy] = lerp(w[I.lhy], ball.y - 0.2, k); w[I.lhz] = lerp(w[I.lhz], -bx * s + bz * c, k);
+            w[I.lhx] = lerp(w[I.lhx], (bx * c + bz * s) * sg, k); w[I.lhy] = lerp(w[I.lhy], ball.y - 0.1, k); w[I.lhz] = lerp(w[I.lhz], -bx * s + bz * c, k);
             const low = k * smooth(3, 0.8, ball.y);
             w[1] = lerp(w[1], 2.0, low); w[I.lf] = lerp(w[I.lf], 0.95, low);
           }
@@ -135,15 +150,22 @@ export function createPlayers(scene) {
         // distant fielders are drawn slightly larger so they stay readable
         r.fig.grow = 1 + 0.32 * smooth(80, 270, Math.hypot(cam.x - x, cam.z - z));
         if (kind !== 'bat' && !state.solid) fade *= smooth(kind === 'run' ? 5 : 9, kind === 'run' ? 9 : 17, Math.hypot(cam.x - x, cam.y - 3, cam.z - z));
-        r.fig.setFade(fade); r.fig.fade = fade;
+        r.fig.setFade(fade);
         if (fade < 0.02) r.fig.hide();
-        else r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate');
+        else {
+          r.fig.detail((zoom * r.fig.grow) / Math.hypot(cam.x - x, cam.y - 3, cam.z - z), opts.fine, kind === 'bat' && isBuilt('bat', 0) ? opts.most : 1);
+          r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate');
+          if (fade > 0.5) {
+            const g = r.fig.ground, k = r.fig.scale; patch(g[0], moundHeight(g[0], g[2]) + 0.045, g[2], (opts.real ? 4.2 : 6) * k);
+            for (let j = 3; j < 9; j += 3) { const lift = g[j + 1] - moundHeight(g[j], g[j + 2]); if (lift < 0.7) patch(g[j], moundHeight(g[j], g[j + 2]) + 0.05, g[j + 2] + 0.1, (1.5 - lift) * k); }
+          }
+        }
         // ball in possession: moving with a defender at chest height
         if ((state.phase === 'inPlay' || state.phase === 'result') && ball.visible && fade > 0.1 && (kind === 'field' || kind === 'catcher')) {
           const near = Math.abs(ball.x - x) + Math.abs(ball.z - z) < 2.6 && ball.y > 0.8 && ball.y < 7;
           if (near && Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16) {
             const q = a.action === 'throw' && t > 0.07 ? r.fig.hand : r.fig.glove;
-            held.on = true; held.x = q[0]; held.y = q[1] + 0.1; held.z = q[2];
+            held.on = true; held.x = q[0]; held.y = q[1]; held.z = q[2];
           }
         }
         r.fresh = false;
