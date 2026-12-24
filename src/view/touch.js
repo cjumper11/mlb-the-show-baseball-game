@@ -37,8 +37,8 @@ export const TOUCH_CSS = `
 /* phone on its side */
 .nd.touch.flat .nd-dock{bottom:.7em;width:min(33em,calc(100vw - 460px))}
 .nd.touch.flat .nd-pitches{grid-template-columns:1fr 1fr}
-.nd.touch.flat .nd-card.r{right:auto;left:16.4em;top:1.1em}.nd.touch.flat .nd-read{top:5.6em}
-.nd.touch.flat .nd-title h1{font-size:4.6em}.nd.touch.flat .nd-title .lead{margin:.5em 0 .7em}.nd.touch.flat .nd-title .nd-set{margin-top:.8em}
+.nd.touch.flat .nd-card.r{right:auto;left:11.5em;top:6.7em}.nd.touch.flat .nd-read{top:5.6em}
+.nd.touch.flat .nd-title h1{font-size:3em}.nd.touch.flat .nd-title h1 span{display:inline;margin-left:.25em}.nd.touch.flat .nd-title .lead{margin:.4em 0 .6em}.nd.touch.flat .nd-title .nd-set{margin-top:.6em;display:flex;flex-wrap:wrap;gap:.5em 1.6em}
 .nd.touch.flat .nd-touch .tip{bottom:18px;width:150px}
 `;
 
