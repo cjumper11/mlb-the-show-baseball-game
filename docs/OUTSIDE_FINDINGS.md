@@ -19,11 +19,15 @@ Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" 
 2. **Make the first home run a moment.** Slow-motion swing, then the ball landing in the seats. *Built (replay).* [judgement; the best Claude-made baseball project also leads with replays]
 3. **A quick mode that starts in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* [measured]
 4. **Show the pitching duel.** The hitter already remembered pitches but the player could not see it, and random pitching worked as well as a plan. *Built (readiness bars and sequencing).* [measured]
+   **And give each hitter a face.** Every hitter now has hot and cold parts of the strike zone, tinted red and blue while you aim. On Veteran, working the cold spots holds hitters to .256 with 32% strikeouts; feeding the hot ones gives up .359 with 11%. This keeps innings two and three different from the first, because each hitter needs his own plan. In the majors hitters gain steadily as a game goes on, about 13 points of wOBA each time through, with no sudden jump [sourced: [Brill and others](https://arxiv.org/pdf/2210.06724)], and tiring arms plus the hitter's memory already give this game that slope. *Built.* [measured]
 5. **Cut the dead time.** The ball in play is about a third of a game, with single waits up to 10 seconds and nothing to do. A press now runs the rest of the play fast; the longest wait fell to 5 seconds and games run 1 to 2 minutes shorter. *Built.* [measured]
 6. **Tell the player what to change next game.** The final card now shows every swing on an early to late strip, one timing tip, the hardest hit, the best pitch, and suggests the next level after a comfortable win. *Built.* [judgement; it answers "why did I miss" across a game, not only one swing]
 7. **Settle the balance figure.** With an average player over 80 games a level (another seed set): Rookie .474, Veteran .346, Legend .276 for the player; win rates 86%, 54%, 30%. The order is right. The tests use one seed set and tight limits, so they pass or fail by luck. Use at least 200 games, or widen the limits by .02. *Effort: small. Yours.* [measured]
 8. **Give a reason to play again.** The best small games keep a running record. The final card now keeps wins and losses per level and the hardest hit ever, saved on the device; the derby keeps its best. *Built.* Next step if wanted: show the record on the title screen. *Effort: small.* [judgement]
-9. **A woodier bat.** `crack()` put most of its energy low and very high. It now centres on 500 to 1000 Hz and dies in half the time, as a real solid hit does. *Built. Nobody has listened to it, only measured it; undo it if it sounds worse.* [sourced and measured]
+9. **Sound like a ballpark.** *Built. Measured, not listened to; each part is separate, so undo any that sounds worse.*
+   - **Bat:** `crack()` put most of its energy low and very high. It now centres on 400 to 1000 Hz and dies in half the time, as a real solid hit does. [sourced: Adair, below; measured]
+   - **Crowd:** noise at real games peaks at 630 Hz to 1 kHz and rolls off steeply above. [sourced: [BYU crowd study](https://physics.byu.edu/docs/publication/11932)] The old cheer peaked at 2000 Hz and was still strong at 5000, which reads as static. The new one is built from bands that flutter at the speed of speech and peaks at 800 Hz. Building it costs about 40 to 75 ms once, on the first press. [measured]
+   - **Moments:** whistles on big cheers, and the park claps together when the inning is one strike from over.
 10. **Hold frame rate on phones after the realism pass.** Smoothness is part of timing: a swing game that drops frames feels unfair before it looks bad. Start phones on Low or Medium and let quality rise, never the other way round. [judgement]
 11. **Rename the repository before sharing it.** See "The name" below. *Effort: minutes. The owner's decision.* [sourced]
 
@@ -79,7 +83,8 @@ Only games whose makers say Claude wrote them.
 - **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
 - **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
 - **Timing that adapts to the player** (`game/timing.js`, two lines in `startSwing`, load and save in `view/index.js`). New tests in `test/timing.test.js`.
-- **Bat sound** (`crack()` in `audio.js` only).
+- **Hot and cold zones** (`game/scout.js`, one factor in `planSwing`, `view/heat.js`). Tests in `test/pitching.test.js`.
+- **Bat and crowd sound** (`audio.js`, plus one line for the claps in `index.js`).
 
 **Balance warning for the lead:** `balance-veteran` allows an average player up to .360. Main passes with its seeds (.336) but measures .374 and .384 with two other sets of 80 games, so the true figure is about .36 and the result depends on the seeds. All three pass on this branch as it stands now. I left the hitting code and the limits alone because you are retuning them.
 

@@ -12,8 +12,27 @@ const STINGS = {
   final: [[60, 0, 0.5], [65, 0.5, 0.5], [69, 1, 0.5], [72, 1.5, 0.9], [70, 2.5, 0.4], [77, 3, 2.4], [72, 3, 2.4], [69, 3, 2.4]],
 };
 
+// Crowd noise at real games peaks from 630 Hz to 1 kHz and falls away steeply above it. Plain filtered noise sits higher and reads as static.
+// Each band flutters at the speed of speech, so the loop sounds like many mouths rather than one hiss. [centre Hz, Q, level]
+const MOUTHS = [[430, 2.2, 0.8], [560, 2.6, 1], [680, 3, 1.15], [820, 3, 1], [1050, 3, 0.6], [1500, 3, 0.28], [2500, 2.5, 0.1]];
+function fillCrowd(out, noise, rate) {
+  const n = out.length; let seed = 9, power = 0;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [f, q, level] of MOUTHS) for (let v = 0; v < 2; v++) {
+    const w = 2 * Math.PI * f * (0.94 + 0.12 * rnd()) / rate, al = Math.sin(w) / (2 * q), a0 = 1 + al, b = al / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - al) / a0;
+    const beats = Math.round((n / rate) * (4 + rnd() * 3)), env = Array.from({ length: beats }, () => rnd() ** 1.6 * level), from = Math.floor(rnd() * n);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < n; i++) {
+      const x = noise[(i + from) % n], y = b * (x - x2) - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y;
+      const p = (i / n) * beats, k = p | 0; out[i] += y * (env[k] + (env[(k + 1) % beats] - env[k]) * (p - k));
+    }
+  }
+  for (let i = 0; i < n; i += 16) power += out[i] * out[i];
+  const g = 0.2 / Math.sqrt(power / (n / 16)); for (let i = 0; i < n; i++) out[i] *= g;
+}
+
 export function createAudio() {
-  let ctx = null, master, bedGain, roarGain, roarFilter, organBus, noise, brown, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
+  let ctx = null, master, bedGain, roarGain, roarFilter, organBus, noise, brown, crowd, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
 
   function init() {
     if (ctx) { if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume()?.catch?.(() => {}); return; }
@@ -27,21 +46,22 @@ export function createAudio() {
     const a = noise.getChannelData(0), b = brown.getChannelData(0);
     let s = 1234567, last = 0;
     for (let i = 0; i < len; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; a[i] = s / 0x3fffffff - 1; last = last * 0.985 + a[i] * 0.09; b[i] = last; }
+    crowd = ctx.createBuffer(1, len, ctx.sampleRate); const c = crowd.getChannelData(0); fillCrowd(c, a, ctx.sampleRate);
     // crossfade the ends so the loops are seamless
-    for (const d of [a, b]) for (let i = 0; i < 2000; i++) { const k = i / 2000; d[i] = d[i] * k + d[len - 2000 + i] * (1 - k); }
+    for (const d of [a, b, c]) for (let i = 0; i < 2000; i++) { const k = i / 2000; d[i] = d[i] * k + d[len - 2000 + i] * (1 - k); }
     const loop = (buf, rate, offset) => { const n = ctx.createBufferSource(); n.buffer = buf; n.loop = true; n.loopEnd = 4 - 2000 / ctx.sampleRate; n.playbackRate.value = rate; n.start(0, offset); return n; };
     const filt = (type, f, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
     // crowd bed: low murmur, voices, and a slow swell between them
     bedGain = ctx.createGain(); bedGain.gain.value = 0; bedGain.connect(master);
     loop(brown, 0.8, 0).connect(filt('lowpass', 420, 0.3)).connect(bedGain);
-    const voices = ctx.createGain(); voices.gain.value = 0.16;
-    loop(noise, 0.72, 1).connect(filt('bandpass', 620, 0.9)).connect(voices); loop(noise, 0.9, 2.3).connect(filt('bandpass', 1150, 1.6)).connect(voices);
-    voices.connect(bedGain);
-    const lfo = ctx.createOscillator(), depth = ctx.createGain(); lfo.frequency.value = 0.13; depth.gain.value = 0.06; lfo.connect(depth).connect(voices.gain); lfo.start();
+    const voices = ctx.createGain(); voices.gain.value = 0.5;
+    loop(crowd, 0.92, 1).connect(voices); voices.connect(bedGain);
+    const lfo = ctx.createOscillator(), depth = ctx.createGain(); lfo.frequency.value = 0.13; depth.gain.value = 0.18; lfo.connect(depth).connect(voices.gain); lfo.start();
     // cheer layer
-    roarGain = ctx.createGain(); roarGain.gain.value = 0; roarFilter = filt('bandpass', 900, 0.55);
-    loop(noise, 1, 0.4).connect(roarFilter); roarFilter.connect(roarGain).connect(master);
-    loop(noise, 0.6, 3).connect(filt('bandpass', 1900, 1.1)).connect(roarGain);
+    roarGain = ctx.createGain(); roarGain.gain.value = 0; roarGain.connect(master); roarFilter = filt('lowpass', 1500, 0.3);
+    const lots = ctx.createGain(), body = ctx.createGain(); lots.gain.value = 0.9; body.gain.value = 0.35;
+    loop(crowd, 1.06, 2.2).connect(roarFilter); loop(crowd, 1.21, 0.6).connect(roarFilter); roarFilter.connect(lots).connect(roarGain); // two loops of different length, so it never repeats audibly
+    loop(noise, 1, 0.4).connect(filt('bandpass', 760, 0.9)).connect(body).connect(roarGain);
     organBus = ctx.createGain(); organBus.gain.value = 0.1;
     const lp = filt('lowpass', 2300, 0.4), dl = ctx.createDelay(0.5), fb = ctx.createGain(); dl.delayTime.value = 0.17; fb.gain.value = 0.32;
     organBus.connect(lp); lp.connect(master); lp.connect(dl); dl.connect(fb); fb.connect(dl); fb.connect(master);
@@ -100,7 +120,13 @@ export function createAudio() {
       const t = ctx.currentTime, g = roarGain.gain;
       g.cancelScheduledValues(t); g.setValueAtTime(Math.max(0.0001, g.value), t);
       g.linearRampToValueAtTime(0.42 * level, t + 0.22 + 0.2 * level); g.setTargetAtTime(0, t + 0.5 + seconds * 0.45, seconds * 0.45);
-      roarFilter.frequency.cancelScheduledValues(t); roarFilter.frequency.setTargetAtTime(700 + 600 * level, t, 0.15); roarFilter.frequency.setTargetAtTime(720, t + seconds, 0.8);
+      roarFilter.frequency.cancelScheduledValues(t); roarFilter.frequency.setTargetAtTime(1500 + 2500 * level, t, 0.15); roarFilter.frequency.setTargetAtTime(1500, t + seconds, 0.8);
+      if (level > 0.65) for (let i = 0; i < 4; i++) { const d = 0.35 + Math.random() * seconds, f = 1700 + Math.random() * 700; tone('sine', f, f * 1.32, 0.028, 0.16, d); tone('sine', f * 1.32, f * 0.95, 0.024, 0.24, d + 0.16); } // whistles
+    },
+    /** The park claps in time: many hands, never quite together. */
+    claps(beats = 7) {
+      if (!ready() || ducked) return;
+      for (let i = 0; i < beats; i++) for (let j = 0; j < 7; j++) burst('bandpass', 900 + Math.random() * 900, 1.1, 0.1 * Math.min(1, 0.4 + i * 0.15), 0.022, { delay: 0.1 + i * 0.36 + Math.abs(Math.random() + Math.random() - 1) * 0.07 });
     },
     /** falling "aww" */
     groan(level = 0.4) { if (ready() && !ducked) burst('bandpass', 620, 1.1, level, 1.1, { to: 260, attack: 0.18, rate: 0.7 }); },

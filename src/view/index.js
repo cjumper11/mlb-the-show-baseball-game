@@ -18,6 +18,7 @@ import { createQuality } from './quality.js';
 import { TOUCH_CSS, createTouch } from './touch.js';
 import { REPLAY_CSS, createReplay } from './replay.js';
 import { DERBY_CSS, createDerbyHud } from './derby.js';
+import { createHeat } from './heat.js';
 import { REPORT_CSS, createReport } from './report.js';
 
 const STEP = 1 / 120, CUT = 0.16, REPLAY_AT = 2.3;
@@ -49,7 +50,7 @@ export function createView(container, { constants }) {
   const stadium = createStadium(scene, constants);
   const players = createPlayers(scene);
   const ball = createBall(scene, constants.fenceDistance);
-  const zone = createZone(scene, constants.ZONE);
+  const zone = createZone(scene, constants.ZONE), heat = createHeat(scene, constants.ZONE);
   const fx = createFx(scene, reduced);
   const cam = createCamera(reduced);
   const audio = createAudio();
@@ -217,7 +218,7 @@ export function createView(container, { constants }) {
       const full = s.balls === 3 && s.strikes === 2, scoring = !!(s.bases[1] || s.bases[2]);
       const close = s.inning >= (s.innings ?? 3) && Math.abs(s.teams.away.runs - s.teams.home.runs) <= 1;
       audio.bed(0.45 + (full ? 0.2 : 0) + (scoring ? 0.16 : 0) + (close ? 0.14 : 0)); // the park gets louder when it matters
-      if (full && scoring) audio.sting('rally');
+      if (full && scoring) audio.sting('rally'); else if (s.strikes === 2 && s.outs === 2 && !s.derby) audio.claps(5); // one strike from the end of the inning
     }
     if (ph === 'windup') {
       zone.clearCall();
@@ -275,7 +276,7 @@ export function createView(container, { constants }) {
       cam.update(dt * Math.max(view.timeScale, 0.06), s, ball, findNear(s), homer, cutT > CUT, cam.mode === 'trot' ? hitterOf(s) : null);
       ball.hold(players.render(s, alpha, gdt, clock, cam.camera.position, ball), gdt);
       fx.swing(players.barrel, SWING_COLOUR[swingTint], dt);
-      zone.update(s, dt, cam.atPlate);
+      zone.update(s, dt, cam.atPlate); heat.update(s, dt, cam.atPlate);
       hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
 
       const nowPlaying = !paused && !panels.blocking && s.phase !== 'gameOver';

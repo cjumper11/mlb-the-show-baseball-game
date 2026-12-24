@@ -1,4 +1,5 @@
 import { PITCH_TYPES, ZONE, clamp, inZone } from './constants.js';
+import { heatAt, hotZones } from './scout.js';
 
 // Usage multipliers in PITCH_TYPES order. Behind: come in with the fastball. Two strikes: put-away offspeed.
 const COUNT_MIX = { even: [1, 1, 1, 1], ahead: [0.65, 1.6, 1.5, 1.1], behind: [1.7, 0.3, 0.6, 0.9] };
@@ -85,7 +86,8 @@ export function planSwing({ state, pitch, history, batter, profile, rng }) {
   const expected = recent.length ? recent.reduce((s, h) => s + h.mph, 0) / recent.length : 90;
   const bias = clamp((pitch.mph - expected) * 0.0011, -0.018, 0.018) * (1 - known * 0.6);
   const fooled = setup(history, pitch) - 0.45; // changing speed and eye level beats throwing good pitches in a row
-  const sharp = (1.12 - 0.62 * known) * (1 + 0.55 * fooled);
+  const heat = heatAt(hotZones(batter), x, y); // his hot spots, shown to the user on the mound
+  const sharp = (1.12 - 0.62 * known) * (1 + 0.55 * fooled) * (1.02 - 0.32 * heat);
   const skill = 1.22 - batter.contact * 0.0034;
   const corner = 0.85 + 0.3 * Math.max(Math.abs(x) / 0.83, Math.abs(y - 2.5));
   const place = profile.place * skill * sharp * corner * (breaking ? 1.12 : 1);

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hitterReads, setup } from '../src/game/cpu.js';
 import { USERS, season } from './autoplay.js';
+import { heatAt, hotZones } from '../src/game/scout.js';
+import { createTeams } from '../src/game/teams.js';
 
 const at = (type, mph, x, y) => ({ type, mph, x, y });
 test('the hitter reads what he has just seen', () => {
@@ -20,4 +22,21 @@ test('changing speed and height beats one good pitch over and over', () => {
   const same = run(() => ({ type: 'fastball', x: 0.6, y: 1.8 }));
   assert.ok(mixed.avg < same.avg - 0.05, `${mixed.avg} vs ${same.avg}`);
   assert.ok(mixed.kRate > same.kRate + 0.05);
+});
+
+test('pitching to a hitter\'s cold spots beats pitching to his hot ones', () => {
+  const to = (sign) => (s, r) => {
+    const zones = hotZones(s.batter); let best = null, top = -9;
+    for (let i = 0; i < 6; i++) { const x = r.range(-0.75, 0.75), y = r.range(1.6, 3.4), v = sign * heatAt(zones, x, y); if (v > top) { top = v; best = { x, y }; } }
+    return { type: ['fastball', 'curveball', 'slider', 'changeup'][Math.floor(r.next() * 4)], ...best };
+  };
+  const run = (sign) => season({ games: 24, difficulty: 'veteran', user: USERS.average, seed0: 300, pitchPlan: to(sign) }).home;
+  const cold = run(-1), hot = run(1);
+  assert.ok(cold.avg < hot.avg - 0.03, `${cold.avg} vs ${hot.avg}`); assert.ok(cold.kRate > hot.kRate);
+});
+
+test('every hitter has both hot and cold spots, mirrored by hand', () => {
+  const teams = createTeams();
+  for (const b of [...teams.away.batters, ...teams.home.batters]) { const f = hotZones(b).flat(); assert.ok(Math.max(...f) > 0.4 && Math.min(...f) < -0.4, b.name); }
+  const b = teams.home.batters[0]; assert.deepEqual(hotZones({ ...b, hand: 'L' }), hotZones({ ...b, hand: 'R' }).map((r) => [...r].reverse()));
 });

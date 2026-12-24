@@ -8,6 +8,7 @@ import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
 import { addFatigue, createPitch, pitchMph, pitchPosition, pitchScatter } from './pitch.js';
 import { PCI_REACH, POWER_PCI, launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
 import { choosePitch, hitterReads, planSwing, setup } from './cpu.js';
+import { hotZones } from './scout.js';
 import { createDerby, derbyBatter, derbyLevel, derbyPitch, derbySettled, scoreDerby } from './derby.js';
 import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
 import { carryBall, createPlay } from './play.js';
@@ -34,7 +35,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     meter: { active: false, value: 0, target: 0.8, window: level.meterWindow },
     ball: { x: 0, y: 4, z: -60, visible: false },
     pitch: null, guide: null, swing: null, actors: [], lastResult: null, winner: null,
-    landing: null, reads: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
+    landing: null, reads: null, heat: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
     derby: mode === 'derby' ? createDerby() : null,
   };
   const derby = state.derby;
@@ -122,6 +123,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     if (!batterActor || batterActor.role !== 'batter' || batterActor.leaving) sendUpBatter();
     state.userRole = state.half === 'top' ? 'bat' : 'pitch';
     state.reads = state.userRole === 'pitch' ? hitterReads(history) : null;
+    state.heat = state.userRole === 'pitch' ? hotZones(state.batter) : null;
     const control = state.pitcher.control;
     state.meter.window = level.meterWindow * (0.7 + control * 0.0045) * (1 - state.pitcher.fatigue * 0.35);
   }
