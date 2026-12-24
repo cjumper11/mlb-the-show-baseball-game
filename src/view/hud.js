@@ -11,6 +11,7 @@ const ORD = ['', '1st', '2nd', '3rd'];
 export const ordinal = (n) => ORD[n] ?? `${n}th`;
 const rate = (id, name) => `<p><span>${name}</span><span class="nd-bar"><s data-b="${id}"></s></span><span class="nd-num" data-n="${id}"></span></p>`;
 const HINTS = {
+  lesson: '<b>Click</b> or <b>Space</b> when the ring closes on the cross',
   derby: 'Only <b>home runs</b> count. Any other swing is an out<i>|</i><b>10 outs</b> and you are done',
   rookie: 'Aim the circle at the <b>cross</b><i>|</i><b>Click</b> or <b>Space</b> when the ring closes on it',
   bat: '<b>Mouse</b> aim<i>|</i><b>Left click</b> or <b>Space</b> swing<i>|</i><b>Right click</b> or <b>Shift</b> power',
@@ -152,8 +153,8 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
       // the open side of the plate: away from the hitter, and clear of the ball and the circle
       if (now >= timeOff && now >= readOff && s.batter) cls(hud, 'lefty', s.batter.hand === 'L');
       const wantTime = now < timeOff; show(time, wantTime);
-      const teach = !wantTime && ((user === 'bat' && live && seenBat < 8) || (user === 'pitch' && pre && seenPit < 2));
-      if (teach) setHint(s.derby && (seenBat % 2 === 0 || s.difficulty !== 'rookie') ? 'derby' : user === 'bat' ? (s.difficulty === 'rookie' && (s.derby || seenBat % 2 === 0) ? 'rookie' : 'bat') : 'pit');
+      const teach = !wantTime && ((user === 'bat' && live && (seenBat < 8 || s.lesson)) || (user === 'pitch' && pre && seenPit < 2));
+      if (teach) setHint(s.lesson ? (s.lesson.aiming ? 'rookie' : 'lesson') : s.derby && (seenBat % 2 === 0 || s.difficulty !== 'rookie') ? 'derby' : user === 'bat' ? (s.difficulty === 'rookie' && (s.derby || seenBat % 2 === 0) ? 'rookie' : 'bat') : 'pit');
       show(hint, teach);
       cls(read, 'on', now < readOff); cls(call, 'on', now < callOff);
       show(skip, s.phase === 'result' && s.phaseT > 0.7 && !wantTime);

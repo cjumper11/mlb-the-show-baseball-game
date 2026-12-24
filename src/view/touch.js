@@ -70,14 +70,15 @@ export function createTouch(root, { onPress, onEnable }) {
       show(box, on && playing && !!s && s.phase !== 'inPlay' && s.phase !== 'halfBreak');
       if (!on || !s) return;
       const bat = s.userRole === 'bat', m = s.meter, live = s.phase === 'prePitch' || s.phase === 'windup' || s.phase === 'pitch';
-      show(pow, bat && live && !s.derby);
+      show(pow, bat && live && !s.derby && !s.lesson);
       cls(main, 'throw', !bat);
       if (!live) { text(word, 'Next'); text(sub, ''); cls(main, 'wait', false); show(tip, false); return; }
       text(word, bat ? 'Swing' : m.active ? 'Stop' : 'Throw');
       text(sub, bat ? '' : m.active ? 'in the band' : '');
       cls(main, 'wait', bat ? s.phase !== 'pitch' : s.phase !== 'prePitch'); cls(pow, 'wait', s.phase !== 'pitch');
-      show(tip, seen < 4);
-      if (seen < 4) { const h = bat && s.derby && seen % 2 === 0 ? 'Only <b>home runs</b> count. 10 outs' : bat && s.difficulty === 'rookie' && s.phase === 'pitch' ? '<b>Swing</b> as the ring closes on the cross' : bat ? '<b>Drag anywhere</b> to move the circle' : '<b>Drag anywhere</b> to aim the pitch'; if (tip._h !== h) { tip._h = h; tip.innerHTML = h; } }
+      const teach = seen < 4 || !!s.lesson;
+      show(tip, teach);
+      if (teach) { const h = s.lesson && !s.lesson.aiming ? '<b>Swing</b> as the ring closes on the cross' : bat && s.derby && seen % 2 === 0 ? 'Only <b>home runs</b> count. 10 outs' : bat && s.difficulty === 'rookie' && s.phase === 'pitch' ? '<b>Swing</b> as the ring closes on the cross' : bat ? '<b>Drag anywhere</b> to move the circle' : '<b>Drag anywhere</b> to aim the pitch'; if (tip._h !== h) { tip._h = h; tip.innerHTML = h; } }
     },
   };
 }

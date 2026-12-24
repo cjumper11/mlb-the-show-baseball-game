@@ -19,7 +19,7 @@ class Rec {
   }
   reset() {
     this.fresh = true; this.action = ''; this.role = ''; this.lastT = 0; this.blend = 1; this.dur = 0.15; this.phase = 0; this.runW = 0; this.speed = 0;
-    this.face = 0; this.fadeIn = 1; this.track = 0; this.load = 0; this.seen = 0; this.px = this.pz = this.pt = 0; this.wx = this.wz = 0; this.kindOf = ''; this.took = false;
+    this.face = 0; this.fadeIn = 1; this.track = this.up = 0; this.load = 0; this.seen = 0; this.px = this.pz = this.pt = 0; this.wx = this.wz = 0; this.kindOf = ''; this.took = false;
   }
 }
 
@@ -138,9 +138,12 @@ export function createPlayers(scene) {
           if (d < 7 && ball.y < 10 && (a.action === 'catch' || a.action === 'field' || a.action === 'run')) {
             wantTrack = smooth(7, 3.5, d);
             const c = Math.cos(r.face), s = Math.sin(r.face), k = r.track, sg = a.hand === 'L' ? -1 : 1;
-            w[I.lhx] = lerp(w[I.lhx], (bx * c + bz * s) * sg, k); w[I.lhy] = lerp(w[I.lhy], ball.y - 0.1, k); w[I.lhz] = lerp(w[I.lhz], -bx * s + bz * c, k);
-            const low = k * smooth(3, 0.8, ball.y);
+            const by = r.took ? Math.min(ball.y, 3.1) : ball.y, fz = r.took ? Math.min(-bx * s + bz * c, -1.1) : -bx * s + bz * c; // once he has it, the glove comes up to his belt and no further
+            w[I.lhx] = lerp(w[I.lhx], (bx * c + bz * s) * sg, k); w[I.lhy] = lerp(w[I.lhy], by - 0.1, k); w[I.lhz] = lerp(w[I.lhz], fz, k);
+            const low = k * smooth(3, 0.8, by);
             w[1] = lerp(w[1], 2.0, low); w[I.lf] = lerp(w[I.lf], 0.95, low);
+            r.up = r.took ? Math.min(1, r.up + dt / 0.22) : 0;
+            if (r.up > 0) { const u = r.up * r.up * (3 - 2 * r.up); w[1] = lerp(w[1], 2.75, u); w[I.lf] = lerp(w[I.lf], 0.3, u); w[I.rhx] = lerp(w[I.rhx], w[I.lhx] + 0.35, u); w[I.rhy] = lerp(w[I.rhy], w[I.lhy], u); w[I.rhz] = lerp(w[I.rhz], w[I.lhz], u); } // he rises as he gathers it, bare hand over the ball
           }
         }
         r.track = damp(r.track, wantTrack, 18, dt);
@@ -168,7 +171,7 @@ export function createPlayers(scene) {
         if ((state.phase === 'inPlay' || state.phase === 'result') && ball.visible && fade > 0.1 && (kind === 'field' || kind === 'catcher')) {
           const own = a.action === 'throw' && t < 0.29; // wound up to throw, so the ball is his until the release
           const q0 = r.fig.glove, gap = Math.hypot(ball.x - x, ball.z - z);
-          r.took = a.action === 'field' && gap < 3.2 && ball.y < 4 && (r.took || Math.hypot(ball.x - q0[0], ball.y - q0[1], ball.z - q0[2]) < 1.15); // scooped: it stays in the glove as he comes up
+          r.took = a.action === 'field' && gap < 3.2 && (r.took || ball.y < 4 && Math.hypot(ball.x - q0[0], ball.y - q0[1], ball.z - q0[2]) < 1.15); // scooped: it stays in the glove as he comes up
           const near = Math.abs(ball.x - x) + Math.abs(ball.z - z) < (own ? 4 : 2.6) && ball.y > (own ? 0 : 0.8) && ball.y < 7;
           if (r.took || near && (own || Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16)) {
             const q = a.action === 'throw' && t > 0.07 ? r.fig.hand : r.fig.glove;

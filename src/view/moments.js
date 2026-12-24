@@ -12,6 +12,7 @@ export const MOMENTS_CSS = `
 .nd.moment:not(.tall) .nd-read,.nd.moment:not(.tall) .nd-time{margin-top:2.7em}
 .nd-mend .nd-stars{font-size:3em;margin:0 0 .3em}
 .nd.tall .nd-moments{width:auto}.nd.tall .nd-mlist{grid-template-columns:1fr}.nd.tall .nd-goal{left:1em;top:10.4em}.nd.touch.flat .nd-goal{top:10.4em}
+.nd.touch.flat .nd-moments{width:62em}.nd.touch.flat .nd-mlist{gap:.45em;margin-bottom:.7em}.nd.touch.flat .nd-mlist button{padding:.5em .9em .55em}
 `;
 const RANK = { rookie: 1, veteran: 2, legend: 3 }, LEVEL = ['', 'Rookie', 'Veteran', 'Legend'];
 const best = (id) => Math.min(3, +storage.get('moment.' + id, 0) || 0);

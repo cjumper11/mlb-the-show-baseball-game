@@ -22,6 +22,7 @@ import { REPLAY_CSS, createReplay } from './replay.js';
 import { DERBY_CSS, createDerbyHud } from './derby.js';
 import { createHeat } from './heat.js';
 import { MOMENTS_CSS, createMoments } from './moments.js';
+import { LESSON_CSS, createLessonHud, needsLesson } from './lesson.js';
 import { REPORT_CSS, createReport } from './report.js';
 
 const STEP = 1 / 120, CUT = 0.16, REPLAY_AT = 2.3;
@@ -34,7 +35,7 @@ export function createView(container, { constants }) {
   const nameOf = (id) => pitchTypes.find((p) => p.id === id)?.name ?? '';
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS + DERBY_CSS + REPORT_CSS + LOADING_CSS + MOMENTS_CSS;
+  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS + DERBY_CSS + REPORT_CSS + LOADING_CSS + MOMENTS_CSS + LESSON_CSS;
   const canvas = el('<canvas class="nd-canvas" aria-label="Baseball field"></canvas>', container);
   const veil = el('<div class="nd-veil"></div>', container);
   const ui = el('<div class="nd"></div>', container);
@@ -65,7 +66,7 @@ export function createView(container, { constants }) {
     } else { audio.rise(0); if (s.phase !== 'inPlay') carry = 0; }
     audio.hush(s.phase === 'windup' && (s.strikes === 2 || s.balls === 3) ? 0.55 : 1);
   }
-  let intro = false, swingTint = 'good', told = false; // told: this miss has been explained
+  let toGame = false, heldPause = null, intro = false, swingTint = 'good', told = false; // told: this miss has been explained
   const nearest = { x: 0, z: 0 };
 
   const view = {
@@ -82,6 +83,7 @@ export function createView(container, { constants }) {
   });
   hud.setMuted(audio.muted);
   const derbyHud = createDerbyHud(ui), moments = createMoments(ui, { list: constants.MOMENTS ?? [], click: (k) => audio.ui(k) });
+  const lessonHud = createLessonHud(ui, { onLeave: () => { audio.ui('ok'); endLesson(); } });
   const report = createReport(nameOf);
   const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
   const input = createInput(canvas, {
@@ -124,7 +126,7 @@ export function createView(container, { constants }) {
 
   function resetVisuals() {
     if (!loading.done) return;
-    derbyHud.close(); derbyHud.update(null); moments.close(); moments.update(null); replay.reset(); players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
+    derbyHud.close(); derbyHud.update(null); moments.close(); moments.update(null); lessonHud.update(null); replay.reset(); players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
     view.timeScale = 1; slowT = 0; overT = 0; steps = 0; clock = 0; lastPhase = lastRole = ''; paused = false;
     hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = false; cutT = 0;
     audio.duck(false);
@@ -135,26 +137,38 @@ export function createView(container, { constants }) {
     game = g; report.reset(); intro = !!g.state.moment; g.timing.load(storage.get(timingKey(), '').split(','));
     if (loading.done) begin(); else { panels.closeAll(); loading.solo(true); } // pressed play early: start as soon as the park is up
   }
+  /** Over or skipped: on to the game that was asked for, or back to the title when it was opened from How to play. */
+  function endLesson() {
+    if (!game?.state.lesson) return;
+    if (toGame) { storage.set('lesson', 1); menuCb({ difficulty: 'rookie' }); } else showMenu();
+  }
   function begin() {
     input.attach(game);
     hud.root.hidden = false;
     cam.home(true);
     audio.bed(0.5);
     stadium.drawBoard(game.state);
+    if (heldPause) { const cb = heldPause; setPaused(true, cb); } // looked away while the park was going up
   }
   function showMenu(cb) {
     menuCb = cb ?? menuCb;
+    if (game?.state.lesson) storage.set('lesson', 1); // leaving it counts as seen, so it never nags
     resetVisuals();
     game = null; playing = false; veil.style.opacity = veilShown = 0; input.attach(null); input.setEnabled(false);
     touch.update(null, false); hud.root.hidden = true; cls(canvas, 'bat', false); cls(canvas, 'aim', false);
     cam.menu(); audio.bed(0.22); stadium?.drawBoard(null);
-    panels.title((o) => (o.mode === 'moments' ? pickMoment(o.difficulty) : menuCb(o)));
+    panels.title((o) => (o.mode === 'moments' ? pickMoment(o.difficulty) : play(o)));
+  }
+  function play(o) {
+    toGame = !o.mode && o.difficulty === 'rookie' && needsLesson(storage.get);
+    menuCb(toGame ? { ...o, mode: 'lesson' } : o);
   }
   function pickMoment(difficulty) {
     panels.closeAll();
     moments.choose(difficulty, (id) => menuCb({ difficulty, mode: 'moment', moment: id }), () => showMenu());
   }
   function setPaused(on, cb) {
+    heldPause = on && game && !loading.done ? cb : null;
     if (on && (!game || !loading.done || game.state.phase === 'gameOver')) return; // nothing to pause behind the title or the final score
     paused = on; audio.duck(on); panels.pause(on, cb, game?.state);
   }
@@ -186,7 +200,7 @@ export function createView(container, { constants }) {
       report.note(e, s, userBats);
       if (e.type === 'swing' && userBats) storage.set(timingKey(), game.timing.save().join(','));
       switch (e.type) {
-        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = told = false; ball.heat(0); audio.release(); touch.notePitch(); zone.clearCall(); break;
+        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = told = false; ball.heat(0); audio.release(); if (!s.lesson) touch.notePitch(); zone.clearCall(); break;
         case 'swing':
           audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
         case 'lateSwing': audio.whoosh(); audio.miss(); hud.timing(e, 'miss'); break;
@@ -218,7 +232,7 @@ export function createView(container, { constants }) {
           break;
         case 'homeRun': {
           const t = s.half === 'top' ? s.teams.away : s.teams.home;
-          homer = true; if (userBats && hit && !s.derby) replay.homer(hit, e.distance);
+          homer = true; if (userBats && hit && !s.derby && !s.lesson) replay.homer(hit, e.distance);
           hud.callout('Home run', e.distance ? `${Math.round(e.distance)} feet` : '', 'hr', t.primary, 6);
           if (hit) hud.hitRead(hit.exitVelo, hit.launchAngle, e.distance);
           slow(0.45, 0.9, 0.7); audio.cheer(1, 5); stadium.cheer(1); audio.sting('homer'); fx.fireworks(t.primary);
@@ -230,7 +244,7 @@ export function createView(container, { constants }) {
         case 'walk': audio.groan(0.15); break;
         case 'run': audio.cheer(0.7, 2.6); stadium.cheer(0.75); audio.sting('score'); break;
         case 'inningChange': audio.sting('side'); break;
-        case 'gameOver': audio.sting('final'); audio.cheer(0.9, 5); stadium.cheer(1); break;
+        case 'gameOver': if (s.lesson) { audio.ui('ok'); break; } audio.sting('final'); audio.cheer(0.9, 5); stadium.cheer(1); break;
       }
     }
   }
@@ -241,10 +255,11 @@ export function createView(container, { constants }) {
       const { text, detail } = s.lastResult, team = s.half === 'top' ? s.teams.away : s.teams.home;
       if (!homer) { const minor = MINOR.test(text); hud.callout(text, minor ? '' : detail, minor ? '' : 'big', team.primary, minor ? 1.1 : 2.1); }
     } else if (ph !== 'result' && ph !== 'inPlay') hud.clearCallout();
-    if (ph === 'gameOver' && !s.derby && !s.moment) { const won = s.winner === 'away'; hud.callout(won ? 'You win' : s.half === 'bottom' && s.outs < 3 ? 'Walk-off' : 'You lose', `${s.teams.away.abbr} ${s.teams.away.runs}, ${s.teams.home.abbr} ${s.teams.home.runs}`, 'big', (won ? s.teams.away : s.teams.home).primary, 2); }
+    if (ph === 'gameOver' && s.lesson) { const n = s.lesson.marks.filter((m) => m === 'good').length; hud.clearSwing(); hud.callout('Ready to play', n ? `${n} of ${s.lesson.limit} right on time` : 'The ring stays on for every Rookie pitch', 'big', s.teams.away.primary, 2.4); }
+    else if (ph === 'gameOver' && !s.derby && !s.moment) { const won = s.winner === 'away'; hud.callout(won ? 'You win' : s.half === 'bottom' && s.outs < 3 ? 'Walk-off' : 'You lose', `${s.teams.away.abbr} ${s.teams.away.runs}, ${s.teams.home.abbr} ${s.teams.home.runs}`, 'big', (won ? s.teams.away : s.teams.home).primary, 2); }
     if (ph === 'halfBreak') { zone.clearCall(); hud.clearSwing(); } // the last swing must not hang over the mound
     if (ph === 'halfBreak') panels.inningBreak(s, skip); else if (panels.hasBreak) panels.inningBreak(null);
-    if (ph === 'result' && (homer || /^(Double|Triple)$/.test(s.lastResult?.text)) && !reduced && !s.derby) { cutT = CUT * 2; cutTo = 'trot'; }
+    if (ph === 'result' && (homer || /^(Double|Triple)$/.test(s.lastResult?.text)) && !reduced && !s.derby && !s.lesson) { cutT = CUT * 2; cutTo = 'trot'; }
     if (ph === 'prePitch' || ph === 'halfBreak') { cutTo = 'home'; cutT = cam.mode === 'trot' || (cam.mode === 'play' && (reduced || cam.distanceHome > 90)) ? CUT * 2 : 0; }
     if (ph === 'prePitch') {
       queued = false; if (hit) { hit = null; hud.clearRead(); }
@@ -255,7 +270,7 @@ export function createView(container, { constants }) {
       audio.bed(0.45 + (full ? 0.2 : 0) + (scoring ? 0.16 : 0) + (close ? 0.14 : 0)); // the park gets louder when it matters
       if (full && scoring) audio.sting('rally'); else if (s.strikes === 2 && s.outs === 2 && !s.derby) audio.claps(5); // one strike from the end of the inning
     }
-    if (ph === 'result') hud.notePitch(s.userRole); // the hint may change only after the pitch it belongs to
+    if (ph === 'result' && !s.lesson) hud.notePitch(s.userRole); // the hint may change only after the pitch it belongs to
     if (ph === 'windup') {
       zone.clearCall();
       if (s.userRole === 'pitch') audio.meter(Math.abs(s.meter.value - s.meter.target) <= s.meter.window);
@@ -324,11 +339,11 @@ export function createView(container, { constants }) {
       hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
 
       const nowPlaying = !paused && !panels.blocking && s.phase !== 'gameOver';
-      touch.update(s, nowPlaying); derbyHud.update(s); moments.update(s);
+      touch.update(s, nowPlaying); derbyHud.update(s); moments.update(s); lessonHud.update(s, toGame);
       if (nowPlaying !== playing) { playing = nowPlaying; input.setEnabled(playing); }
       const live = playing && (s.phase === 'prePitch' || s.phase === 'windup' || s.phase === 'pitch');
       cls(canvas, 'bat', live && s.userRole === 'bat'); cls(canvas, 'aim', live && s.userRole === 'pitch');
-      if (s.phase === 'gameOver') { overT += dt; if (s.derby) { if (overT > 0.9) derbyHud.finish(s, () => view.onRematch?.(), () => showMenu(), (k) => audio.ui(k)); } else if (s.moment) { if (overT > 1.4) moments.finish(s, () => view.onRematch?.(), () => { showMenu(); pickMoment(s.difficulty); }, () => showMenu()); } else if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu(), () => report.html(s)); }
+      if (s.phase === 'gameOver') { overT += dt; if (s.lesson) { if (overT > 2.2) return endLesson(); } else if (s.derby) { if (overT > 0.9) derbyHud.finish(s, () => view.onRematch?.(), () => showMenu(), (k) => audio.ui(k)); } else if (s.moment) { if (overT > 1.4) moments.finish(s, () => view.onRematch?.(), () => { showMenu(); pickMoment(s.difficulty); }, () => showMenu()); } else if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu(), () => report.html(s)); }
     } else cam.update(frameDt, null, ball, null, false);
     fx.update(dt); stadium.update(uiClock, dt, reduced);
     quality.frame(frameDt, !s || s.phase === 'halfBreak' || s.phase === 'gameOver' ? 2 : s.phase === 'prePitch' || (s.phase === 'result' && !homer) ? 1 : 0);

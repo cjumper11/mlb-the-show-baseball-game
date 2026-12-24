@@ -22,7 +22,7 @@ export function createCamera(reduced) {
   const keys = Object.keys(S), goal = { ...HOME };
   let mode = 'menu', menuT = 0, shake = 0, punch = 0, settled = false, playT = 0, back0 = false, fresh = false; // back0: fouled straight back, the camera stays put
   const bv = new THREE.Vector3(), bp = new THREE.Vector3(); // smoothed ball velocity, last ball position
-  const focus = { x: 0, z: 0 }, look = new THREE.Vector3(), ndc = new THREE.Vector3();
+  const was = { x: 0, z: 0 }, focus = { x: 0, z: 0 }, look = new THREE.Vector3(), ndc = new THREE.Vector3();
   const setGoal = (g) => { for (const k of keys) goal[k] = g[k]; };
   const snap = () => { for (const k of keys) S[k].snap(goal[k]); };
   function apply(sy = 0) {
@@ -104,8 +104,10 @@ export function createCamera(reduced) {
         } else if (mode === 'trot' && phase === 'result') {
           w = 7;
           if (hitter) {
+            const run = fresh || dt <= 0 ? 0 : 2 / w / dt, vx = clamp((hitter.x - was.x) * run, -9, 9), vz = clamp((hitter.z - was.z) * run, -9, 9); // springs trail a moving man by this much
+            was.x = hitter.x; was.z = hitter.z;
             const dx = -hitter.x, dz = -70 - hitter.z, d = Math.hypot(dx, dz) || 1;
-            goal.x = hitter.x + (dx / d) * 21; goal.y = 5.4; goal.z = hitter.z + (dz / d) * 21; goal.lx = hitter.x; goal.ly = 3.7; goal.lz = hitter.z; goal.fov = camera.aspect < 1 ? 58 : 34;
+            goal.x = hitter.x + (dx / d) * 21; goal.y = 5.4; goal.z = hitter.z + (dz / d) * 21; goal.lx = hitter.x; goal.ly = 3.7; goal.lz = hitter.z; goal.x += vx; goal.z += vz; goal.lx += vx; goal.lz += vz; goal.fov = camera.aspect < 1 ? 58 : 34;
             if (fresh) { fresh = false; snap(); }
           }
         } else if (phase === 'result' || phase === 'halfBreak' || phase === 'gameOver') {

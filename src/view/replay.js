@@ -9,7 +9,7 @@ export const REPLAY_CSS = `
 .nd-replay{position:absolute;left:50%;top:1.1em;transform:translateX(-50%);display:flex;align-items:center;gap:.55em;font-size:1.35em;font-weight:800;padding:.35em .9em;opacity:0;transition:opacity .15s}
 .nd-replay i{width:.6em;height:.6em;border-radius:50%;background:#ff5a4d}
 .nd.replaying .nd-replay{opacity:1}.nd.replaying .nd-call,.nd.replaying .nd-card,.nd.replaying .nd-time{opacity:0!important}
-.nd.tall .nd-replay{top:10.6em;left:auto;right:1em;transform:none}
+.nd.tall .nd-replay{top:10.6em;left:1em;transform:none}.nd.tall .lefty~.nd-replay{left:auto;right:1em}
 `;
 
 export function createReplay(root, { players, ball, cam, fx, audio, hud, onParty }) {

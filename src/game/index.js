@@ -11,6 +11,7 @@ import { choosePitch, hitterReads, planSwing, setup } from './cpu.js';
 import { hotZones } from './scout.js';
 import { applyMoment, judgeMoment, momentById } from './moments.js';
 import { createDerby, derbyBatter, derbyLevel, derbyPitch, derbySettled, scoreDerby } from './derby.js';
+import { createLesson, lessonBatter, lessonLevel, lessonPitch, scoreLesson } from './lesson.js';
 import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
 import { carryBall, createPlay } from './play.js';
 import {
@@ -27,7 +28,7 @@ const PITCH_NAME = Object.fromEntries(PITCH_TYPES.map((p) => [p.id, p.name]));
 export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode = 'game', moment = null } = {}) {
   const timing = createTiming();
   const rng = createRng(seed);
-  const base = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran, level = mode === 'derby' ? derbyLevel(base) : base;
+  const base = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran, level = mode === 'derby' ? derbyLevel(base) : mode === 'lesson' ? lessonLevel(base) : base;
   const teams = createTeams();
   const state = {
     phase: 'prePitch', phaseT: 0, userRole: 'bat', inning: 1, half: 'top', balls: 0, strikes: 0, outs: 0,
@@ -38,10 +39,10 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     ball: { x: 0, y: 4, z: -60, visible: false },
     pitch: null, guide: null, swing: null, actors: [], lastResult: null, winner: null,
     landing: null, reads: null, heat: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
-    derby: mode === 'derby' ? createDerby() : null, moment: null,
+    derby: mode === 'derby' ? createDerby() : null, moment: null, lesson: mode === 'lesson' ? createLesson() : null,
   };
-  const derby = state.derby;
-  if (derby) teams.away.nextBatter = derbyBatter;
+  const derby = state.derby, lesson = state.lesson, drill = derby || lesson; // drill: one hitter, one pitch at a time, nobody runs
+  if (drill) teams.away.nextBatter = lesson ? lessonBatter : derbyBatter;
   const clutch = mode === 'moment' ? momentById(moment) : null, tally = { strikeouts: 0, homers: 0 };
   let events = [];
   const emit = (e) => events.push(e);
@@ -72,7 +73,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     const side = battingSide(state), team = teams[side];
     const player = team.batters[team.nextBatter];
     state.batter = player;
-    const box = boxSpot(player.hand), walk = derby ? 0 : 1; // the derby hitter never leaves the box
+    const box = boxSpot(player.hand), walk = drill ? 0 : 1; // in a drill he never leaves the box
     batterActor = createActor(player, 'batter', side, box.x + Math.sign(box.x) * 7 * walk, box.z + 5 * walk);
     batterActor.base = 0;
     state.actors.push(batterActor);
@@ -156,6 +157,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
   }
   function finishResult() {
     if (derby) return derby.outs >= derby.limit ? endGame('away') : beginPrePitch(0.45);
+    if (lesson) return lesson.pitch >= lesson.limit ? endGame('away') : beginPrePitch(0.45);
     if (clutch) {
       const end = judgeMoment(clutch, state, tally);
       if (!end) return beginPrePitch();
@@ -180,22 +182,29 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     emit({ type: 'derby', kind, distance, longest, homers: derby.homers, outs: derby.outs, over });
     showResult(text, kind === 'homer' ? `${distance} feet${longest && derby.homers > 1 ? ', your longest' : ''}` : '', kind === 'homer' ? 1.5 : kind === 'take' ? 0.7 : 1);
   }
-  function finishDerbyPlay() {
+  function lessonResult(text, detail = '') {
+    const { swing } = state;
+    scoreLesson(lesson, swing ? timingLabel(swing.err) : 'take');
+    resetCount(state); state.outs = 0; state.pitcher.fatigue = 0;
+    showResult(text, detail, 1.5); // long enough to read the timing card
+  }
+  function finishDrillPlay() {
     const { flight } = play, homer = flight.homeRunIdx >= 0, distance = Math.round(flight.distance);
     ballHolder = null; play = null; caughtBall = false;
     batterActor.leaving = true; batterActor.route = []; // replaced in the box before the next pitch
     state.bases.fill(null); state.landing = null;
+    if (lesson) return lessonResult(homer ? 'Home run' : flight.fair ? 'In play' : 'Foul', flight.fair ? `${distance} feet` : '');
     derbyResult(homer ? 'homer' : 'out', distance, homer ? 'Home run' : flight.fair ? `${distance} feet` : 'Foul');
   }
 
   // ---- pitching -----------------------------------------------------------
   function releasePitch() {
     const pitcher = state.pitcher, user = state.userRole === 'pitch';
-    const sigma = pitchScatter(pitcher, intent.miss, user ? level.userScatter : level.cpuPitch.scatter);
+    const sigma = intent.exact ? 0 : pitchScatter(pitcher, intent.miss, user ? level.userScatter : level.cpuPitch.scatter);
     const plateX = clamp(intent.aimX + rng.gauss(sigma), -2.3, 2.3);
     const plateY = clamp(intent.aimY + rng.gauss(sigma), 0.3, 5.2);
     const mph = pitchMph(intent.type, pitcher) + rng.gauss(0.8);
-    state.pitch = createPitch({ type: intent.type, pitcher, plateX, plateY, mph, flight: level.flight });
+    state.pitch = createPitch({ type: intent.type, pitcher, plateX, plateY, mph, flight: intent.flight ?? level.flight });
     addFatigue(pitcher);
     creditPitcher(state.boxScore, fieldingSide(state), { pitches: 1 });
     cpuSwing = user ? planSwing({ state, pitch: state.pitch, history, batter: state.batter, profile: level.cpuBat, rng }) : null;
@@ -221,7 +230,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
   function startSwing(kind, age = 0) {
     const { pitch, pci } = state, user = state.userRole === 'bat', from = user ? USER_SWING_START : 0;
     const err = pitch.t + age + (user ? USER_LEAD - timing.offset : SWING_CONTACT) - pitch.duration;
-    if (user) timing.learn(err);
+    if (user && !lesson) timing.learn(err); // practice pitches are slowed, so they say nothing about real timing
     const dx = user ? pitch.plateX - pci.x : cpuSwing.dx, dy = user ? pitch.plateY - pci.y : cpuSwing.dy;
     // Aim is locked at the press. aimX/aimY is where the barrel goes: onto the ball whenever the circle reaches it.
     const reach = pci.r * (kind === 'power' ? POWER_PCI : 1) * PCI_REACH;
@@ -273,6 +282,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
       type: 'call', call, x: pitch.plateX, y: pitch.plateY,
       timing: swing ? timingLabel(err) : null, timingMs: swing ? Math.round(err * 1000) : 0, aim: swing ? aimInfo(swing) : null,
     });
+    if (lesson) return lessonResult(swing ? 'Swing and a miss' : 'No swing', swing ? '' : 'Swing as the ring closes');
     if (derby) return derbyResult(swing ? 'out' : 'take', 0, swing ? 'Swing and a miss' : 'Taken');
     history.push({ type: pitch.type, x: pitch.plateX, y: pitch.plateY, mph: pitch.mph });
     const detail = `${Math.round(pitch.mph)} mph ${PITCH_NAME[pitch.type].toLowerCase()}`;
@@ -344,7 +354,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     moveIdleActors(dt);
     if (state.userRole === 'bat') {
       if (state.phaseT >= waitBeforePitch && settled()) {
-        beginWindup(derby ? derbyPitch({ difficulty, rng }) : { ...choosePitch({ state, pitcher: state.pitcher, batter: state.batter, profile: level.cpuPitch, rng, last: history[history.length - 1] }), miss: 0 });
+        beginWindup(lesson ? lessonPitch(lesson) : derby ? derbyPitch({ difficulty, rng }) : { ...choosePitch({ state, pitcher: state.pitcher, batter: state.batter, profile: level.cpuPitch, rng, last: history[history.length - 1] }), miss: 0 });
       }
       return;
     }
@@ -366,6 +376,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
   function updateGuide() {
     const { pitch } = state, full = level.guide === 'full', from = pitch.duration * (full ? 0.3 : 0.55);
     if (pitch.t < from) return;
+    if (lesson && !lesson.aiming) { state.pci.x += (pitch.plateX - state.pci.x) * 0.1; state.pci.y += (pitch.plateY - state.pci.y) * 0.1; }
     state.guide = { x: pitch.plateX, y: pitch.plateY, timing: full, k: clamp((pitch.t - from) / (pitch.duration - USER_LEAD - from), 0, 1) };
   }
   function stepPitch(dt) {
@@ -433,7 +444,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
         case 'pitch': stepPitch(dt); break;
         case 'inPlay': {
           const res = play.step(dt);
-          if (derby) { if (res || derbySettled(play)) finishDerbyPlay(); } else if (res) finishPlay(res);
+          if (drill) { if (res || derbySettled(play)) finishDrillPlay(); } else if (res) finishPlay(res);
           break;
         }
         case 'result':
@@ -452,6 +463,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     input: {
       setPci(x, y) {
         if (!Number.isFinite(x) || !Number.isFinite(y) || (state.swing && state.phase === 'pitch')) return;
+        if (lesson && !lesson.aiming) return; // the circle aims itself for now
         state.pci.x = clamp(x, -1.7, 1.7); state.pci.y = clamp(y, 0.5, 4.6);
       },
       swing(kind = 'normal', age = 0) {
@@ -459,7 +471,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
         if (state.userRole !== 'bat') return false;
         if (state.phase !== 'pitch' || caughtBall) return lateSwing(kind);
         if (state.swing) return false;
-        startSwing(derby || kind === 'power' ? 'power' : 'normal', pressAge(age));
+        startSwing(derby || (kind === 'power' && !lesson) ? 'power' : 'normal', pressAge(age));
         return true; // nobody bunts in a derby
       },
       selectPitch(id) { if (PITCH_IDS.has(id) && !state.meter.active) state.pitchSel.type = id; },
