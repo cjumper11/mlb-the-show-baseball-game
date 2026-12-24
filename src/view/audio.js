@@ -1,0 +1,115 @@
+// All sound is synthesised. The context starts on the first user gesture.
+import { clamp, storage } from './util.js';
+
+const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);
+// Short original organ figures: [midi note, start beat, length]
+const STINGS = {
+  rally: [[60, 0, 0.4], [64, 0.5, 0.4], [67, 1, 0.4], [72, 1.5, 0.4], [69, 2, 0.4], [72, 2.5, 1.2], [64, 2.5, 1.2]],
+  score: [[67, 0, 0.3], [71, 0.33, 0.3], [74, 0.66, 0.3], [79, 1, 1.4], [74, 1, 1.4], [71, 1, 1.4]],
+  homer: [[60, 0, 0.3], [67, 0.33, 0.3], [72, 0.66, 0.3], [76, 1, 0.6], [74, 1.66, 0.3], [79, 2, 2.2], [76, 2, 2.2], [72, 2, 2.2]],
+  strikeout: [[72, 0, 0.25], [70, 0.33, 0.25], [66, 0.66, 0.25], [65, 1, 0.9], [57, 1, 0.9]],
+  side: [[65, 0, 0.45], [69, 0.5, 0.45], [72, 1, 0.45], [70, 1.5, 0.45], [67, 2, 1.3], [64, 2, 1.3], [60, 2, 1.3]],
+  final: [[60, 0, 0.5], [65, 0.5, 0.5], [69, 1, 0.5], [72, 1.5, 0.9], [70, 2.5, 0.4], [77, 3, 2.4], [72, 3, 2.4], [69, 3, 2.4]],
+};
+
+export function createAudio() {
+  let ctx = null, master, bedGain, roarGain, roarFilter, organBus, noise, brown, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
+
+  function init() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try { ctx = new AC(); } catch { return; }
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.9; master.connect(comp);
+    const len = ctx.sampleRate * 4;
+    noise = ctx.createBuffer(1, len, ctx.sampleRate); brown = ctx.createBuffer(1, len, ctx.sampleRate);
+    const a = noise.getChannelData(0), b = brown.getChannelData(0);
+    let s = 1234567, last = 0;
+    for (let i = 0; i < len; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; a[i] = s / 0x3fffffff - 1; last = last * 0.985 + a[i] * 0.09; b[i] = last; }
+    // crossfade the ends so the loops are seamless
+    for (const d of [a, b]) for (let i = 0; i < 2000; i++) { const k = i / 2000; d[i] = d[i] * k + d[len - 2000 + i] * (1 - k); }
+    const loop = (buf, rate, offset) => { const n = ctx.createBufferSource(); n.buffer = buf; n.loop = true; n.loopEnd = 4 - 2000 / ctx.sampleRate; n.playbackRate.value = rate; n.start(0, offset); return n; };
+    const filt = (type, f, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+    // crowd bed: low murmur, voices, and a slow swell between them
+    bedGain = ctx.createGain(); bedGain.gain.value = 0; bedGain.connect(master);
+    loop(brown, 0.8, 0).connect(filt('lowpass', 420, 0.3)).connect(bedGain);
+    const voices = ctx.createGain(); voices.gain.value = 0.16;
+    loop(noise, 0.72, 1).connect(filt('bandpass', 620, 0.9)).connect(voices); loop(noise, 0.9, 2.3).connect(filt('bandpass', 1150, 1.6)).connect(voices);
+    voices.connect(bedGain);
+    const lfo = ctx.createOscillator(), depth = ctx.createGain(); lfo.frequency.value = 0.13; depth.gain.value = 0.06; lfo.connect(depth).connect(voices.gain); lfo.start();
+    // cheer layer
+    roarGain = ctx.createGain(); roarGain.gain.value = 0; roarFilter = filt('bandpass', 900, 0.55);
+    loop(noise, 1, 0.4).connect(roarFilter); roarFilter.connect(roarGain).connect(master);
+    loop(noise, 0.6, 3).connect(filt('bandpass', 1900, 1.1)).connect(roarGain);
+    organBus = ctx.createGain(); organBus.gain.value = 0.1;
+    const lp = filt('lowpass', 2300, 0.4), dl = ctx.createDelay(0.5), fb = ctx.createGain(); dl.delayTime.value = 0.17; fb.gain.value = 0.32;
+    organBus.connect(lp); lp.connect(master); lp.connect(dl); dl.connect(fb); fb.connect(dl); fb.connect(master);
+    setBed(bedLevel);
+  }
+  const ready = () => ctx && ctx.state !== 'closed' && !muted;
+
+  function burst(type, freq, q, gain, decay, { buf = noise, delay = 0, to = 0, rate = 1, attack = 0.001 } = {}) {
+    const t = ctx.currentTime + delay, n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    n.buffer = buf; n.playbackRate.value = rate; f.type = type; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + decay); f.Q.value = q;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    n.connect(f).connect(g).connect(master); n.start(t, (t * 1.37) % 3, attack + decay + 0.05);
+  }
+  function tone(type, f0, f1, gain, decay, delay = 0) {
+    const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + decay);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    o.connect(g).connect(master); o.start(t); o.stop(t + decay + 0.03);
+  }
+  function setBed(v) { bedLevel = v; if (ctx) bedGain.gain.setTargetAtTime(ducked ? v * 0.25 : v, ctx.currentTime, 0.6); }
+
+  let stingUntil = 0;
+  return {
+    unlock: init,
+    get muted() { return muted; },
+    toggleMute() { muted = !muted; storage.set('muted', muted ? '1' : '0'); if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.02); return muted; },
+    bed: setBed,
+    duck(v) { ducked = v; setBed(bedLevel); if (ctx && v) roarGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1); },
+    crack(q) {
+      if (!ready()) return;
+      const k = clamp(q, 0, 1);
+      burst('highpass', 1500 + k * 900, 0.7, 0.35 + k * 0.5, 0.03 + k * 0.02);
+      burst('bandpass', 780 + k * 620, 5, 0.9 + k * 1.3, 0.06 + k * 0.08);
+      tone('triangle', 560 + k * 560, 330 + k * 340, 0.25 + k * 0.4, 0.05 + k * 0.09);
+      tone('sine', 190, 80, 0.35 + k * 0.35, 0.09);
+      if (k > 0.65) burst('bandpass', 1500, 3, 0.22 * k, 0.16, { delay: 0.17 }); // slap back off the stands
+      if (k < 0.3) burst('lowpass', 460, 1, 0.7, 0.09);
+    },
+    tick() { if (ready()) { burst('bandpass', 2600, 6, 0.55, 0.03); tone('triangle', 1200, 800, 0.08, 0.03); } },
+    glove(k = 0.7) { if (ready()) { burst('lowpass', 900, 1.2, 0.8 * k, 0.07, { to: 260 }); burst('bandpass', 1500, 1.5, 0.5 * k, 0.025); tone('sine', 170, 70, 0.55 * k, 0.09); } },
+    whoosh() { if (ready()) burst('bandpass', 420, 1.4, 0.34, 0.16, { to: 1500, attack: 0.05 }); },
+    release() { if (ready()) burst('bandpass', 900, 1, 0.07, 0.1, { to: 1800, attack: 0.03 }); },
+    thud() { if (ready()) { burst('lowpass', 300, 1, 1.1, 0.14); tone('sine', 110, 48, 0.6, 0.18); } },
+    bounce(k = 0.5) { if (ready()) burst('lowpass', 420, 1, 0.45 * k, 0.05); },
+    /** level 0..1, seconds = time to settle */
+    cheer(level, seconds = 2) {
+      if (!ready() || ducked) return;
+      const t = ctx.currentTime, g = roarGain.gain;
+      g.cancelScheduledValues(t); g.setValueAtTime(Math.max(0.0001, g.value), t);
+      g.linearRampToValueAtTime(0.42 * level, t + 0.22 + 0.2 * level); g.setTargetAtTime(0, t + 0.5 + seconds * 0.45, seconds * 0.45);
+      roarFilter.frequency.cancelScheduledValues(t); roarFilter.frequency.setTargetAtTime(700 + 600 * level, t, 0.15); roarFilter.frequency.setTargetAtTime(720, t + seconds, 0.8);
+    },
+    /** falling "aww" */
+    groan(level = 0.4) { if (ready() && !ducked) burst('bandpass', 620, 1.1, level, 1.1, { to: 260, attack: 0.18, rate: 0.7 }); },
+    sting(name) {
+      if (!ready() || ducked || ctx.currentTime < stingUntil) return;
+      const beat = 0.27, t0 = ctx.currentTime + 0.05; let end = 0;
+      for (const [n, at, len] of STINGS[name]) {
+        const t = t0 + at * beat, d = len * beat; end = Math.max(end, t + d);
+        [[1, 0.5], [2, 0.32], [3, 0.14], [4, 0.12], [0.5, 0.25]].forEach(([h, a]) => {
+          const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = NOTE(n) * h; o.detune.value = Math.sin(n + h) * 4;
+          g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 0.012); g.gain.setValueAtTime(a, t + d); g.gain.linearRampToValueAtTime(0, t + d + 0.05);
+          o.connect(g).connect(organBus); o.start(t); o.stop(t + d + 0.08);
+        });
+      }
+      stingUntil = end;
+    },
+    ui(kind = 'move') { if (ready()) { if (kind === 'ok') { tone('triangle', 620, 620, 0.12, 0.06); tone('triangle', 930, 930, 0.12, 0.1, 0.06); } else tone('triangle', 760, 700, 0.09, 0.045); } },
+    meter(good) { if (ready()) { tone('square', good ? 880 : 300, good ? 880 : 240, 0.05, 0.08); if (good) tone('square', 1318, 1318, 0.05, 0.12, 0.07); } },
+  };
+}

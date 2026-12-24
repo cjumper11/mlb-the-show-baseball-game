@@ -1,0 +1,146 @@
+// Keeps one Figure per game actor: interpolation, action blending, run cycle, fades.
+import { createPools } from './parts.js';
+import { Figure, disposeNumbers } from './figure.js';
+import { I, N, actionPose, aimSwing, runLayer } from './poses.js';
+import { clamp, damp, lerp, smooth, wrapAngle } from './util.js';
+import { moundHeight } from './field.js';
+
+const MAX = 22, STEP = 1 / 120, SNAP2 = 3 * 3, BOX_X = 3.1;
+const BLEND = { swing: 0.05, windup: 0.18, throw: 0.09, catch: 0.12, field: 0.16, celebrate: 0.3, run: 0.16 };
+
+class Rec {
+  constructor(fig) {
+    this.fig = fig;
+    this.shown = new Float32Array(N); this.from = new Float32Array(N); this.want = new Float32Array(N);
+    this.reset();
+  }
+  reset() {
+    this.fresh = true; this.action = ''; this.role = ''; this.lastT = 0; this.blend = 1; this.dur = 0.15; this.phase = 0; this.runW = 0; this.speed = 0;
+    this.face = 0; this.fadeIn = 1; this.track = 0; this.seen = 0; this.px = this.pz = this.pt = 0; this.wx = this.wz = 0; this.kindOf = '';
+  }
+}
+
+export function createPlayers(scene) {
+  const { pools, flush } = createPools(scene, MAX);
+  const free = [], recs = new Map();
+  for (let i = MAX - 1; i >= 0; i--) free.push(new Rec(new Figure(pools, i, scene)));
+  let frame = 0;
+  const held = { on: false, x: 0, y: 0, z: 0 }; // where the fielder with the ball is holding it
+  const release = (id, r) => { r.fig.hide(); recs.delete(id); free.push(r); };
+
+  return {
+    recs,
+    clear() { for (const [id, r] of recs) release(id, r); flush(); },
+    dispose: disposeNumbers,
+    beforeStep(actors) {
+      for (let i = 0; i < actors.length; i++) {
+        const a = actors[i], r = recs.get(a.id);
+        if (r) { r.px = a.x; r.pz = a.z; r.pt = a.actionT; r.pa = a.action; }
+      }
+    },
+    /** dt is game time covered by this frame; still = paused */
+    render(state, alpha, dt, clock, cam, ball) {
+      frame++;
+      const actors = state.actors;
+      held.on = false;
+      for (let i = 0; i < actors.length; i++) {
+        const a = actors[i];
+        let r = recs.get(a.id);
+        if (!r) {
+          if (!free.length) continue;
+          r = free.pop(); r.reset(); recs.set(a.id, r);
+          r.px = a.x; r.pz = a.z; r.pt = a.actionT; r.face = a.facing; r.pa = a.action;
+        }
+        r.seen = frame;
+        const role = a.role, kind = role === 'batter' ? 'bat' : role === 'runner' ? 'run' : role === 'C' ? 'catcher' : 'field';
+        if (r.kindOf !== kind || r.num !== a.number) { r.kindOf = kind; r.num = a.number; r.fig.dress(state.teams[a.team], a.team === 'home', a.number, kind, a.id); }
+
+        // position, snapping when the game relocates someone
+        let dx = a.x - r.px, dz = a.z - r.pz;
+        const jump = dx * dx + dz * dz > SNAP2 * 0.02;
+        if (jump) { r.px = a.x; r.pz = a.z; dx = dz = 0; r.runW = 0; }
+        let x = lerp(r.px, a.x, alpha), z = lerp(r.pz, a.z, alpha);
+        const mx = x - r.wx, mz = z - r.wz;
+        if (r.fresh || jump || mx * mx + mz * mz > 100) { r.fadeIn = 0; r.fresh = true; r.face = a.facing; }
+        r.wx = x; r.wz = z;
+        const moved = r.fresh ? 0 : Math.hypot(mx, mz), v = Math.hypot(dx, dz) / STEP;
+        r.speed = damp(r.speed, v, 16, dt);
+
+        // facing: batters square up to the plate whatever way the game points them
+        let face = a.facing;
+        const atPlate = role === 'batter' && a.action !== 'run' && r.speed < 4 && Math.abs(a.x) < 6 && Math.abs(a.z) < 6;
+        if (atPlate) face = a.hand === 'L' ? -Math.PI / 2 : Math.PI / 2;
+        r.face = r.fresh ? face : r.face + wrapAngle(face - r.face) * (1 - Math.exp(-14 * dt));
+        if (atPlate && Math.abs(a.x) < BOX_X) x = a.hand === 'L' ? BOX_X : -BOX_X;
+
+        // action time and cross-fade
+        const same = r.action === a.action && r.role === role;
+        const t = a.action === r.pa && a.actionT >= r.pt ? lerp(r.pt, a.actionT, alpha) : a.actionT;
+        if (!same || (a.actionT + 0.05 < r.lastT)) {
+          r.from.set(r.shown); r.blend = r.fresh ? 1 : 0; r.dur = BLEND[a.action] ?? 0.24; r.action = a.action; r.role = role;
+        }
+        r.lastT = a.actionT;
+        r.blend = Math.min(1, r.blend + dt / r.dur);
+        actionPose(r.want, role, a.action, t, clock, r.fig.seed);
+        const w = r.want;
+
+        if (a.action === 'swing' && role === 'batter') {
+          const user = state.userRole === 'bat', p = state.pitch;
+          const tx = user || !p ? state.pci.x : p.plateX, ty = user || !p ? state.pci.y : p.plateY;
+          const ex = tx - x, ez = -z, c = Math.cos(r.face), s = Math.sin(r.face);
+          aimSwing(w, t, (ex * c + ez * s) * (a.hand === 'L' ? -1 : 1), ty, -ex * s + ez * c);
+        } else if (a.action !== 'windup') {
+          const goal = smooth(2, 9, r.speed);
+          r.runW = damp(r.runW, goal, 14, dt);
+          if (r.runW > 0.01) {
+            // backpedal and shuffle reverse the cycle when moving away from the facing
+            const dir = mx * Math.sin(r.face) - mz * Math.cos(r.face) < -0.2 * moved ? -1 : 1;
+            const stride = clamp(r.speed * 0.085, 0.35, 1.75) * 4.4;
+            r.phase = (r.phase + (dir * moved * Math.PI * 2) / stride) % (Math.PI * 2);
+            const busy = (a.action === 'throw' || a.action === 'catch' || a.action === 'field' || a.action === 'celebrate');
+            runLayer(w, r.phase, r.speed, busy ? r.runW * 0.85 : r.runW, !busy);
+          }
+        }
+
+        // gloves follow a ball that is close enough to play
+        let wantTrack = 0;
+        if (kind !== 'bat' && kind !== 'run' && ball.visible && state.phase !== 'pitch' && state.phase !== 'windup' && a.action !== 'throw') {
+          const bx = ball.x - x, bz = ball.z - z, d = Math.hypot(bx, bz);
+          if (d < 7 && ball.y < 10 && (a.action === 'catch' || a.action === 'field' || a.action === 'run')) {
+            wantTrack = smooth(7, 3.5, d);
+            const c = Math.cos(r.face), s = Math.sin(r.face), k = r.track, sg = a.hand === 'L' ? -1 : 1;
+            w[I.lhx] = lerp(w[I.lhx], (bx * c + bz * s) * sg, k); w[I.lhy] = lerp(w[I.lhy], ball.y - 0.2, k); w[I.lhz] = lerp(w[I.lhz], -bx * s + bz * c, k);
+            const low = k * smooth(3, 0.8, ball.y);
+            w[1] = lerp(w[1], 2.0, low); w[I.lf] = lerp(w[I.lf], 0.95, low);
+          }
+        }
+        r.track = damp(r.track, wantTrack, 18, dt);
+
+        const b = r.blend < 1 ? r.blend * r.blend * (3 - 2 * r.blend) : 1;
+        if (b < 1) for (let j = 0; j < N; j++) r.shown[j] = r.from[j] + (w[j] - r.from[j]) * b; else r.shown.set(w);
+
+        // keep the pitch view clear: anyone between the lens and the plate dissolves
+        r.fadeIn = Math.min(1, r.fadeIn + dt / 0.22);
+        let fade = r.fadeIn;
+        // distant fielders are drawn slightly larger so they stay readable
+        r.fig.grow = 1 + 0.32 * smooth(80, 270, Math.hypot(cam.x - x, cam.z - z));
+        if (kind !== 'bat') fade *= smooth(9, 17, Math.hypot(cam.x - x, cam.y - 3, cam.z - z));
+        r.fig.setFade(fade); r.fig.fade = fade;
+        if (fade < 0.02) r.fig.hide();
+        else r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate');
+        // ball in possession: moving with a defender at chest height
+        if (state.phase === 'inPlay' && ball.visible && fade > 0.1 && (kind === 'field' || kind === 'catcher')) {
+          const near = Math.abs(ball.x - x) + Math.abs(ball.z - z) < 2.6 && ball.y > 0.8 && ball.y < 7;
+          if (near && Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16) {
+            const q = a.action === 'throw' && t > 0.07 ? r.fig.hand : r.fig.glove;
+            held.on = true; held.x = q[0]; held.y = q[1] + 0.1; held.z = q[2];
+          }
+        }
+        r.fresh = false;
+      }
+      for (const [id, r] of recs) if (r.seen !== frame) release(id, r);
+      flush();
+      return held;
+    },
+  };
+}

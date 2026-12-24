@@ -1,0 +1,152 @@
+// The ball is the most important thing on screen: unlit white, a dark rim, a soft halo, a short trail and a shadow.
+import * as THREE from 'three';
+import { softDot, canvasTexture } from './textures.js';
+import { clamp, damp, lerp } from './util.js';
+import { moundHeight } from './field.js';
+import { parkHalfWidth } from './stadium.js';
+
+const TRAIL = 26, G = 32.17, H = 1 / 120;
+
+export function createBall(scene, fenceDistance) {
+  const out = { x: 0, y: 0, z: 0, visible: false, sx: 0, sy: 0, sz: 0, landing: { active: false, x: 0, z: 0, t: 0 } };
+  const seam = canvasTexture(128, 64, (g) => {
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 64); g.strokeStyle = '#d9534a'; g.lineWidth = 3;
+    g.beginPath(); for (let x = 0; x <= 128; x += 2) { const y = 32 + Math.sin((x / 128) * Math.PI * 4) * 16; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ map: seam, transparent: true }));
+  const rim = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: '#04070d', side: THREE.BackSide, transparent: true, opacity: 0.8 }));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot('235,243,255'), transparent: true, depthWrite: false, opacity: 0.34 }));
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: softDot('0,0,0'), transparent: true, depthWrite: false, opacity: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }));
+  halo.renderOrder = 18; rim.renderOrder = 19; ball.renderOrder = 20; shadow.renderOrder = 3;
+
+  // trail ribbon
+  const hx = new Float32Array(TRAIL), hy = new Float32Array(TRAIL), hz = new Float32Array(TRAIL);
+  let head = 0, len = 0;
+  const pos = new Float32Array(TRAIL * 6), al = new Float32Array(TRAIL * 2), idx = [];
+  for (let i = 0; i < TRAIL - 1; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
+  for (let i = 0; i < TRAIL; i++) al[i * 2] = al[i * 2 + 1] = Math.pow(1 - i / (TRAIL - 1), 1.7);
+  const tg = new THREE.BufferGeometry(), pa = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
+  tg.setAttribute('position', pa); tg.setAttribute('a', new THREE.BufferAttribute(al, 1)); tg.setIndex(idx);
+  const trail = new THREE.Mesh(tg, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { o: { value: 0.4 } },
+    vertexShader: 'attribute float a; varying float v; void main(){ v=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: 'varying float v; uniform float o; void main(){ gl_FragColor=vec4(.86,.93,1.,v*o); }',
+  }));
+  trail.frustumCulled = false; trail.renderOrder = 17;
+
+  // landing marker: two rings, closing in as the ball comes down
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd85a', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
+  const inner = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2), ringMat);
+  const outer = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), ringMat);
+  inner.renderOrder = outer.renderOrder = 4; inner.visible = outer.visible = false;
+  scene.add(shadow, trail, halo, rim, ball, inner, outer);
+
+  let px = 0, py = 0, pz = 0, had = false, vx = 0, vy = 0, vz = 0, hv = 0, predictIn = 0, grounded = false, holdK = 0;
+  const hp = { x: 0, y: 0, z: 0 };
+  const L = out.landing;
+  function clearTrail() { len = 0; }
+
+  function predict(b) {
+    // recover acceleration from the last steps, split into drag and lift, and integrate to the ground
+    const ax = (b.ax), ay = b.ay + G, az = b.az, s = Math.hypot(vx, vy, vz) || 1, h = Math.hypot(vx, vz) || 1e-3;
+    const drag = clamp(-(ax * vx + ay * vy + az * vz) / (s * s * s), 0, 0.01);
+    const nx = -vy * vx / (h * s), ny = h / s, nz = -vy * vz / (h * s);
+    const lift = clamp((ax * nx + ay * ny + az * nz) / (s * s), 0, 0.004);
+    let x = b.x, y = b.y, z = b.z, ux = vx, uy = vy, uz = vz, t = 0;
+    const d = 1 / 60;
+    while (y > 0.12 && t < 9) {
+      const S = Math.hypot(ux, uy, uz), hh = Math.hypot(ux, uz) || 1e-3, l = lift * S;
+      const cx = -drag * S * ux - l * uy * ux / hh, cy = -G - drag * S * uy + l * hh, cz = -drag * S * uz - l * uy * uz / hh;
+      ux += cx * d; uy += cy * d; uz += cz * d; x += ux * d; y += uy * d; z += uz * d; t += d;
+    }
+    const fresh = !L.active;
+    L.active = t > 0.35; L.t = t;
+    if (fresh) { L.x = x; L.z = z; } else { L.x += (x - L.x) * 0.5; L.z += (z - L.z) * 0.5; }
+  }
+  const acc = { x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0 };
+
+  return Object.assign(out, {
+    reset() { holdK = 0; had = false; clearTrail(); hv = 0; grounded = true; L.active = false; },
+    beforeStep(b) {
+      if (b.visible) {
+        if (had) {
+          const nx = (b.x - px) / H, ny = (b.y - py) / H, nz = (b.z - pz) / H, jump = Math.abs(nx) + Math.abs(ny) + Math.abs(nz) > 480;
+          if (jump) { clearTrail(); hv = 0; } else {
+            if (hv > 0) { acc.ax = (nx - vx) / H; acc.ay = (ny - vy) / H; acc.az = (nz - vz) / H; }
+            vx = nx; vy = ny; vz = nz; hv++;
+          }
+        } else { clearTrail(); hv = 0; }
+        head = (head + 1) % TRAIL; hx[head] = b.x; hy[head] = b.y; hz[head] = b.z; if (len < TRAIL) len++;
+      }
+      px = b.x; py = b.y; pz = b.z; had = b.visible;
+    },
+    /** Slides the drawn ball into the glove or hand of whoever has it. */
+    hold(h, dt) {
+      holdK = damp(holdK, h.on ? 1 : 0, h.on ? 22 : 45, dt);
+      if (holdK < 0.02 || !ball.visible) return;
+      if (h.on) { hp.x = h.x; hp.y = h.y; hp.z = h.z; }
+      const p = ball.position;
+      p.set(lerp(p.x, hp.x, holdK), lerp(p.y, hp.y, holdK), lerp(p.z, hp.z, holdK));
+      rim.position.copy(p); halo.position.copy(p);
+      const k = 1 - holdK * 0.35; ball.scale.multiplyScalar(k); rim.scale.multiplyScalar(k); halo.scale.multiplyScalar(1 - holdK * 0.5);
+      if (holdK > 0.4) trail.visible = false;
+    },
+    get isHeld() { return holdK > 0.5; },
+    onContact() { hv = 0; grounded = false; predictIn = 4; clearTrail(); },
+    onGround() { grounded = true; L.active = false; },
+    /** hidden: the ball is in the catcher's glove, right under the camera */
+    render(state, alpha, camera, dt, t, hidden) {
+      const b = state.ball;
+      const jump = !had || Math.abs(b.x - px) + Math.abs(b.y - py) + Math.abs(b.z - pz) > 4;
+      out.visible = b.visible;
+      if (jump) { out.x = b.x; out.y = b.y; out.z = b.z; } else { out.x = lerp(px, b.x, alpha); out.y = lerp(py, b.y, alpha); out.z = lerp(pz, b.z, alpha); }
+      out.sx = jump ? 9 : b.x - px; out.sy = jump ? 9 : b.y - py; out.sz = jump ? 9 : b.z - pz;
+      const x = out.x, y = out.y, z = out.z, vis = b.visible && !hidden;
+      ball.visible = rim.visible = halo.visible = shadow.visible = vis;
+      trail.visible = vis && len > 2;
+      if (vis) {
+        // Gently enlarged with distance so it never falls below a few pixels.
+        const d = camera.position.distanceTo(ball.position.set(x, y, z));
+        const r = 0.13 + d * 0.0021 + Math.max(0, d - 70) * 0.0018;
+        ball.scale.setScalar(r); rim.position.copy(ball.position); rim.scale.setScalar(r * 1.22);
+        halo.position.copy(ball.position); halo.scale.setScalar(r * 7);
+        ball.rotation.x = -t * 24; ball.rotation.z = 0.5;
+        const g = moundHeight(x, z), hgt = Math.max(0, y - g);
+        shadow.visible = Math.hypot(x, z) < 420;
+        shadow.position.set(x, g + 0.06, z); shadow.scale.setScalar(r * 3.2 + hgt * 0.035); shadow.material.opacity = 0.75 / (1 + hgt * 0.018);
+        if (trail.visible) {
+          const vX = camera.position.x - x, vY = camera.position.y - y, vZ = camera.position.z - z;
+          for (let i = 0; i < TRAIL; i++) {
+            const n = Math.min(i, len) - 1, k = i <= 0 ? -1 : (head - Math.min(n, len - 1) + TRAIL * 2) % TRAIL;
+            const ax = k < 0 ? x : hx[k], ay = k < 0 ? y : hy[k], az = k < 0 ? z : hz[k];
+            const k2 = (head - Math.min(n + 1, len - 1) + TRAIL * 2) % TRAIL;
+            let dx = ax - hx[k2], dy = ay - hy[k2], dz = az - hz[k2];
+            let sx = dy * vZ - dz * vY, sy = dz * vX - dx * vZ, sz = dx * vY - dy * vX;
+            const l = Math.hypot(sx, sy, sz), w = l > 1e-6 ? (r * 0.85 * (1 - i / TRAIL)) / l : 0;
+            sx *= w; sy *= w; sz *= w;
+            const q = i * 6;
+            pos[q] = ax + sx; pos[q + 1] = ay + sy; pos[q + 2] = az + sz; pos[q + 3] = ax - sx; pos[q + 4] = ay - sy; pos[q + 5] = az - sz;
+          }
+          pa.needsUpdate = true;
+        }
+      }
+      // landing prediction
+      if (state.phase !== 'inPlay' || !b.visible) L.active = false;
+      else if (state.landing !== undefined) { const s = state.landing; L.active = !!s; if (s) { L.x = s.x; L.z = s.z; L.t = s.t; } }
+      else if (!grounded && hv > 2) {
+        if (--predictIn <= 0) { acc.x = out.x; acc.y = out.y; acc.z = out.z; predict(acc); predictIn = 5; }
+        else L.t = Math.max(0, L.t - dt);
+      }
+      const ang = Math.atan2(L.x, -L.z), fairSide = L.z < 0 && Math.abs(ang) < Math.PI / 4;
+      const inPark = fairSide ? Math.hypot(L.x, L.z) < fenceDistance(ang) - 1 : Math.abs(L.x) < parkHalfWidth(L.z) - 1 && L.z < 50;
+      if (!inPark) L.active = false;
+      const showL = L.active && L.t > 0.12 && (L.t > 0.7 || inner.visible);
+      inner.visible = outer.visible = showL;
+      if (showL) {
+        const k = clamp(camera.position.distanceTo(inner.position) / 130, 0.8, 2.2);
+        inner.position.set(L.x, 0.1, L.z); outer.position.copy(inner.position);
+        inner.scale.setScalar(2.4 * k); outer.scale.setScalar((2.8 + Math.min(L.t, 4) * 2.6) * k);
+      }
+    },
+  });
+}

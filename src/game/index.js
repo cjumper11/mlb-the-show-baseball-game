@@ -1,0 +1,389 @@
+import {
+  CATCH_Z, DIFFICULTY, PATH_POINTS, PITCH_TYPES, SWING_CONTACT, WINDUP_RELEASE, clamp, inZone,
+} from './constants.js';
+import { createRng } from './rng.js';
+import { createTeams } from './teams.js';
+import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
+import { addFatigue, createPitch, pitchMph, pitchPosition, pitchScatter } from './pitch.js';
+import { launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
+import { choosePitch, planSwing } from './cpu.js';
+import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
+import { carryBall, createPlay } from './play.js';
+import {
+  addRuns, applyCall, battingSide, fieldingSide, isWalkOff, nextHalf, resetCount, startHalf, walkBatter, winnerAfterHalf,
+} from './rules.js';
+
+export { BASES, ZONE, FENCE_HEIGHT, fenceDistance, PITCH_TYPES } from './constants.js';
+
+const CPU_WAIT = 1.5, OPENING_WAIT = 2.5, SETTLE_LIMIT = 4;
+const PITCH_IDS = new Set(PITCH_TYPES.map((p) => p.id));
+const PITCH_NAME = Object.fromEntries(PITCH_TYPES.map((p) => [p.id, p.name]));
+
+export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {}) {
+  const rng = createRng(seed);
+  const level = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran;
+  const teams = createTeams();
+  const state = {
+    phase: 'prePitch', phaseT: 0, userRole: 'bat', inning: 1, half: 'top', balls: 0, strikes: 0, outs: 0,
+    teams, bases: [null, null, null], batter: null, pitcher: null,
+    pci: { x: 0, y: 2.5, r: level.pci },
+    pitchSel: { type: 'fastball', aimX: 0, aimY: 2.5 },
+    meter: { active: false, value: 0, target: 0.8, window: level.meterWindow },
+    ball: { x: 0, y: 4, z: -60, visible: false },
+    pitch: null, swing: null, actors: [], lastResult: null, winner: null,
+    landing: null, boxScore: createBoxScore(teams), innings, difficulty,
+  };
+  let events = [];
+  const emit = (e) => events.push(e);
+
+  let fielders = {}, batterActor = null, play = null;
+  let history = [];        // recent pitches seen by the batting side
+  let intent = null;       // pitch being thrown: {type, aimX, aimY, miss}
+  let cpuSwing = null, meterT = 0, meterQueued = false;
+  let resultTime = 1.5, waitBeforePitch = OPENING_WAIT;
+  let ballHolder = null;    // fielder keeping the ball after a play
+  let caughtBall = false, tossing = false, tossFrom = null;
+
+  // ---- actors -------------------------------------------------------------
+  const runnerActors = () => state.actors.filter((a) => a.role === 'runner' && !a.leaving);
+
+  function fieldTeam(jogIn) {
+    const side = fieldingSide(state), team = teams[side];
+    fielders = {}; batterActor = null; state.actors.length = 0;
+    for (const role in FIELD_SPOTS) {
+      const player = role === 'P' ? team.pitcher : team.batters.find((b) => b.pos === role);
+      const { x, z } = FIELD_SPOTS[role], k = jogIn ? Math.min(0.5, 40 / Math.hypot(DUGOUT[side].x - x, DUGOUT[side].z - z)) : 0;
+      const a = createActor(player, role, side, x + (DUGOUT[side].x - x) * k, z + (DUGOUT[side].z - z) * k);
+      fielders[role] = a;
+      state.actors.push(a);
+    }
+  }
+  function sendUpBatter() {
+    const side = battingSide(state), team = teams[side];
+    const player = team.batters[team.nextBatter];
+    state.batter = player;
+    const box = boxSpot(player.hand);
+    batterActor = createActor(player, 'batter', side, box.x + Math.sign(box.x) * 7, box.z + 5);
+    batterActor.base = 0;
+    state.actors.push(batterActor);
+    state.pci.r = userPciRadius(level, player);
+  }
+  function followRoute(a, dt, speed = 22) {
+    const p = a.route[0];
+    if (!p) { setAction(a, 'idle'); a.v = 0; return; }
+    setAction(a, 'run');
+    const last = a.route.length === 1;
+    const there = moveToward(a, p.x, p.z, speed, dt, { soft: last });
+    if (there || (!last && Math.hypot(p.x - a.x, p.z - a.z) < 1.5)) a.route.shift();
+  }
+  /** Between-play movement: fielders return to position, runners take leads, the batter digs in. */
+  function moveIdleActors(dt) {
+    const live = state.phase === 'windup' || state.phase === 'pitch';
+    for (const a of state.actors) {
+      if (a.leaving || a.route.length) { followRoute(a, dt); continue; }
+      let spot, speed = 20, face = null;
+      if (a.role === 'batter') {
+        if (a.action === 'swing' && (live || a.actionT < 0.9)) continue;
+        spot = boxSpot(a.hand); speed = 9; face = { x: 0, z: -60 };
+      } else if (a.role === 'runner') {
+        spot = live ? leadSpot(a.base, state.phase === 'pitch' ? 15 : 11) : state.phase === 'prePitch' ? leadSpot(a.base) : PATH_POINTS[a.base];
+        speed = live ? 9 : 14; face = live ? fielders.P : PATH_POINTS[0];
+      } else {
+        if (a.role === 'P' && live) continue;
+        if ((a.action === 'throw' || a.action === 'catch' || a.action === 'field') && a.actionT < 0.6) continue;
+        spot = FIELD_SPOTS[a.role]; face = a.role === 'C' ? { x: 0, z: -60 } : { x: 0, z: 0 };
+      }
+      if (moveToward(a, spot.x, spot.z, speed, dt, { soft: true })) {
+        faceToward(a, face.x, face.z, dt, 8);
+        setAction(a, a.role === 'batter' || live || a.role === 'C' ? 'ready' : 'idle');
+      } else setAction(a, a.v > 7 ? 'run' : live ? 'ready' : 'idle');
+    }
+  }
+  const near = (a, p, d) => Math.hypot(a.x - p.x, a.z - p.z) < d;
+  const settled = () => state.phaseT > SETTLE_LIMIT || (near(fielders.P, FIELD_SPOTS.P, 0.6) && near(fielders.C, FIELD_SPOTS.C, 1)
+    && near(batterActor, boxSpot(batterActor.hand), 0.6)
+    && runnerActors().every((a) => !a.route.length && near(a, PATH_POINTS[a.base], 16)));
+
+  // ---- phases -------------------------------------------------------------
+  function setPhase(phase) { state.phase = phase; state.phaseT = 0; }
+
+  function beginPrePitch(wait = CPU_WAIT) {
+    setPhase('prePitch');
+    waitBeforePitch = wait;
+    state.lastResult = null; state.pitch = null; state.swing = null; state.ball.visible = false; state.landing = null;
+    state.meter.active = false; state.meter.value = 0; meterQueued = false; tossing = false;
+    for (let i = state.actors.length - 1; i >= 0; i--) if (state.actors[i].leaving) state.actors.splice(i, 1);
+    if (!batterActor || batterActor.role !== 'batter' || batterActor.leaving) sendUpBatter();
+    state.userRole = state.half === 'top' ? 'bat' : 'pitch';
+    const control = state.pitcher.control;
+    state.meter.window = level.meterWindow * (0.7 + control * 0.0045) * (1 - state.pitcher.fatigue * 0.35);
+  }
+  function beginHalf(jogIn) {
+    state.userRole = state.half === 'top' ? 'bat' : 'pitch';
+    state.pitcher = teams[fieldingSide(state)].pitcher;
+    history = [];
+    fieldTeam(jogIn);
+    state.batter = teams[battingSide(state)].batters[teams[battingSide(state)].nextBatter];
+  }
+  function beginWindup(next) {
+    intent = next;
+    state.meter.active = false;
+    setPhase('windup');
+    setAction(fielders.P, 'windup', true);
+  }
+  function showResult(text, detail, seconds) {
+    state.lastResult = { text, detail };
+    resultTime = seconds;
+    setPhase('result');
+  }
+  function endGame(winner) {
+    state.winner = winner;
+    setPhase('gameOver');
+    emit({ type: 'gameOver', winner });
+    for (const a of state.actors) { a.route = []; if (a.team === winner) setAction(a, 'celebrate', true); else setAction(a, 'idle'); }
+  }
+  function finishResult() {
+    if (isWalkOff(state, innings)) return endGame('home');
+    if (state.outs < 3) return beginPrePitch();
+    const winner = winnerAfterHalf(state, innings);
+    if (winner) return endGame(winner);
+    nextHalf(state);
+    beginHalf(true);
+    state.lastResult = null; state.pitch = null; state.swing = null; state.ball.visible = false;
+    setPhase('halfBreak'); resultTime = 2.4;
+    emit({ type: 'inningChange', inning: state.inning, half: state.half });
+  }
+
+  // ---- pitching -----------------------------------------------------------
+  function releasePitch() {
+    const pitcher = state.pitcher, user = state.userRole === 'pitch';
+    const sigma = pitchScatter(pitcher, intent.miss, user ? level.userScatter : level.cpuPitch.scatter);
+    const plateX = clamp(intent.aimX + rng.gauss(sigma), -2.3, 2.3);
+    const plateY = clamp(intent.aimY + rng.gauss(sigma), 0.3, 5.2);
+    const mph = pitchMph(intent.type, pitcher) + rng.gauss(0.8);
+    state.pitch = createPitch({ type: intent.type, pitcher, plateX, plateY, mph, flight: level.flight });
+    addFatigue(pitcher);
+    creditPitcher(state.boxScore, fieldingSide(state), { pitches: 1 });
+    cpuSwing = user ? planSwing({ state, pitch: state.pitch, history, batter: state.batter, profile: level.cpuBat, rng }) : null;
+    caughtBall = false; ballHolder = null;
+    pitchPosition(state.pitch, 0, state.ball);
+    state.ball.visible = true;
+    setPhase('pitch');
+    emit({ type: 'pitchReleased', mph: state.pitch.mph, pitchType: intent.type });
+  }
+  function startSwing(kind) {
+    state.swing = { type: kind, t: 0, pressedAt: state.pitch.t, done: false };
+    setAction(batterActor, 'swing', true);
+    emit({ type: 'swing', kind });
+  }
+  function resolveContact() {
+    const { swing, pitch, batter } = state;
+    swing.done = true;
+    const err = swing.pressedAt + SWING_CONTACT - pitch.duration;
+    swing.err = err;
+    if (caughtBall) return emit({ type: 'whiff' });
+    const user = state.userRole === 'bat';
+    const contact = resolveSwing({
+      err, dx: user ? pitch.plateX - state.pci.x : cpuSwing.dx, dy: user ? pitch.plateY - state.pci.y : cpuSwing.dy,
+      radius: user ? state.pci.r : 0.38 + batter.contact * 0.0014,
+      window: user ? timingWindow(level, batter) : timingWindow(DIFFICULTY.veteran, batter),
+      kind: swing.type, batter, ballX: pitch.plateX, ballY: pitch.plateY, rng,
+    });
+    if (!contact.hit) return emit({ type: 'whiff' });
+    emit({
+      type: 'contact', exitVelo: Math.round(contact.exitVelo), launchAngle: Math.round(contact.launch), quality: contact.quality,
+      timing: timingLabel(err), timingMs: Math.round(err * 1000),
+    });
+    play = createPlay({
+      state, rng, emit, fielders, batterActor, runnerActors: runnerActors(), innings, contact,
+      velocity: launchVelocity(contact), ambient: followRoute,
+    });
+    setPhase('inPlay');
+  }
+  function callPitch(call) {
+    const { pitch, swing, batter } = state;
+    const err = swing ? swing.err : null;
+    emit({
+      type: 'call', call, x: pitch.plateX, y: pitch.plateY,
+      timing: swing ? timingLabel(err) : null, timingMs: swing ? Math.round(err * 1000) : 0,
+    });
+    history.push({ type: pitch.type, x: pitch.plateX, y: pitch.plateY, mph: pitch.mph });
+    const detail = `${Math.round(pitch.mph)} mph ${PITCH_NAME[pitch.type].toLowerCase()}`;
+    const ended = applyCall(state, call);
+    const bat = battingSide(state), field = fieldingSide(state);
+    if (ended === 'strikeout') {
+      state.outs++;
+      creditBatter(state.boxScore, bat, batter, { ab: 1, k: 1 });
+      creditPitcher(state.boxScore, field, { k: 1, outs: 1 });
+      emit({ type: 'strikeout', looking: !swing });
+      emit({ type: 'out', kind: 'strikeout' });
+      batterActor.leaving = true; batterActor.route = [DUGOUT[bat]];
+      endPlateAppearance();
+      return showResult(swing ? 'Struck out swinging' : 'Struck out looking', detail, 1.7);
+    }
+    if (ended === 'walk') {
+      const moves = walkBatter(state.bases, batter);
+      const actorOf = Object.fromEntries([batterActor, ...runnerActors()].map((a) => [a.id, a]));
+      const forcedIn = moves.filter((m) => m.to === 4);
+      for (const m of moves) {
+        const a = actorOf[m.player.id];
+        a.role = 'runner'; a.base = m.to % 4; a.route = [PATH_POINTS[m.to]];
+        if (m.to === 4) { a.leaving = true; a.route.push(DUGOUT[bat]); }
+      }
+      creditBatter(state.boxScore, bat, batter, { bb: 1, rbi: forcedIn.length });
+      creditPitcher(state.boxScore, field, { bb: 1, r: forcedIn.length });
+      emit({ type: 'walk' });
+      if (forcedIn.length) {
+        addRuns(state, 1);
+        creditBatter(state.boxScore, bat, forcedIn[0].player, { r: 1 });
+        emit({ type: 'run', team: bat, count: 1 });
+      }
+      endPlateAppearance();
+      return showResult('Walk', forcedIn.length ? 'Run forced in' : detail, 1.7);
+    }
+    showResult(call === 'ball' ? 'Ball' : call === 'foul' ? 'Foul' : swing ? 'Swinging strike' : 'Called strike', detail, call === 'foul' ? 1 : 1.2);
+  }
+  function endPlateAppearance() {
+    const team = teams[battingSide(state)];
+    team.nextBatter = (team.nextBatter + 1) % team.batters.length;
+    resetCount(state);
+    history = history.slice(-2); // the next hitter saw only the tail of the sequence
+  }
+  function finishPlay(res) {
+    ballHolder = play.holder;
+    play = null;
+    if (res.kind === 'foul') {
+      batterActor.v = 0;
+      return callPitch('foul');
+    }
+    const bat = battingSide(state), field = fieldingSide(state), hit = res.kind === 'hit';
+    const p = state.pitch, box = state.boxScore;
+    history.push({ type: p.type, x: p.plateX, y: p.plateY, mph: p.mph });
+    creditBatter(box, bat, state.batter, { ab: res.sacFly ? 0 : 1, h: hit ? 1 : 0, hr: res.bases === 4 ? 1 : 0, rbi: res.rbi });
+    for (const s of res.scorers) creditBatter(box, bat, s, { r: 1 });
+    creditPitcher(box, field, { h: hit ? 1 : 0, r: res.runs, outs: res.outs });
+    if (hit) teams[bat].hits++;
+    if (res.kind === 'error') teams[field].errors++;
+    emit({ type: 'hitResult', text: res.text, distance: res.distance, exitVelo: res.exitVelo, kind: res.kind, runs: res.runs });
+    endPlateAppearance();
+    if (res.bases === 4) setAction(batterActor, 'run');
+    showResult(res.text, res.detail, res.bases === 4 ? 3 : 1.7);
+  }
+
+  // ---- per-phase stepping -------------------------------------------------
+  function stepPrePitch(dt) {
+    moveIdleActors(dt);
+    if (state.userRole === 'bat') {
+      if (state.phaseT >= waitBeforePitch && settled()) {
+        beginWindup({ ...choosePitch({ state, pitcher: state.pitcher, batter: state.batter, profile: level.cpuPitch, rng, last: history[history.length - 1] }), miss: 0 });
+      }
+      return;
+    }
+    const m = state.meter;
+    if (meterQueued && settled()) { meterQueued = false; m.active = true; m.value = 0; meterT = 0; }
+    else if (m.active) {
+      meterT += dt / level.meterTime;
+      m.value = meterT <= 1 ? meterT : Math.max(0, 2 - meterT);
+      if (meterT >= 2) stopMeter();
+    }
+  }
+  function stopMeter() {
+    const m = state.meter, s = state.pitchSel;
+    const miss = Math.max(0, Math.abs(m.value - m.target) - m.window) / 0.4;
+    beginWindup({ type: s.type, aimX: s.aimX, aimY: s.aimY, miss });
+  }
+  function stepPitch(dt) {
+    const { pitch, swing, ball } = state;
+    const before = pitch.t;
+    pitch.t += dt;
+    if (!caughtBall) pitchPosition(pitch, pitch.t, ball);
+    if (swing) swing.t += dt;
+    else if (cpuSwing && pitch.t >= pitch.duration + cpuSwing.err - SWING_CONTACT) startSwing(cpuSwing.kind);
+    if (fielders.P.actionT > 1.7) setAction(fielders.P, 'ready');
+    moveIdleActors(dt);
+    if (!caughtBall && ball.z >= CATCH_Z) {
+      caughtBall = true;
+      setAction(fielders.C, 'catch', true);
+      emit({ type: 'catch' });
+    }
+    // A late swing meets the ball just before the glove, so late has the same forgiveness as early.
+    const lateReach = ball.z >= CATCH_Z - 1 && state.swing?.t >= SWING_CONTACT - 0.03;
+    if (state.swing && !state.swing.done && (state.swing.t >= SWING_CONTACT - 1e-9 || lateReach)) {
+      resolveContact();
+      if (state.phase !== 'pitch') return;
+    }
+    if (before < pitch.duration && pitch.t >= pitch.duration && !state.swing) emit({ type: 'take' });
+    if (caughtBall && (!state.swing || state.swing.done)) {
+      callPitch(state.swing || inZone(pitch.plateX, pitch.plateY) ? 'strike' : 'ball');
+    }
+  }
+  /** After a pitch that was not hit, the catcher lobs the ball back to the mound. */
+  function stepReturnToss() {
+    const { ball, phaseT } = state, start = 0.35, dur = 0.8;
+    if (!caughtBall || resultTime < start + dur || state.outs >= 3) return;
+    if (!tossing && phaseT >= start - 0.3) { tossing = true; tossFrom = { ...ball }; setAction(fielders.C, 'throw', true); }
+    if (!tossing || phaseT < start) return;
+    const s = Math.min(1, (phaseT - start) / dur), p = fielders.P;
+    ball.x = tossFrom.x + (p.x - tossFrom.x) * s;
+    ball.z = tossFrom.z + (p.z + 1 - tossFrom.z) * s;
+    ball.y = tossFrom.y + (4 - tossFrom.y) * s + 4 * 2.6 * s * (1 - s);
+    if (s >= 1 && ball.visible) { ball.visible = false; setAction(p, 'catch', true); }
+  }
+
+  startHalf(state);
+  beginHalf(false);
+  beginPrePitch(OPENING_WAIT);
+
+  return {
+    state,
+    update(dt) {
+      state.phaseT += dt;
+      for (const a of state.actors) a.actionT += dt;
+      switch (state.phase) {
+        case 'prePitch': stepPrePitch(dt); break;
+        case 'windup':
+          moveIdleActors(dt);
+          if (fielders.P.actionT >= WINDUP_RELEASE - 1e-9) releasePitch();
+          break;
+        case 'pitch': stepPitch(dt); break;
+        case 'inPlay': { const res = play.step(dt); if (res) finishPlay(res); break; }
+        case 'result':
+          moveIdleActors(dt);
+          if (ballHolder) carryBall(state.ball, ballHolder, dt); else stepReturnToss();
+          if (state.phaseT >= resultTime) finishResult();
+          break;
+        case 'halfBreak':
+          moveIdleActors(dt);
+          if (state.phaseT >= resultTime) beginPrePitch();
+          break;
+        default: break;
+      }
+    },
+    drainEvents() { const e = events; events = []; return e; },
+    input: {
+      setPci(x, y) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        state.pci.x = clamp(x, -1.7, 1.7); state.pci.y = clamp(y, 0.5, 4.6);
+      },
+      swing(kind = 'normal') {
+        // Only a live pitch can be swung at; presses during the windup or after it crosses are ignored.
+        if (state.userRole !== 'bat' || state.phase !== 'pitch' || state.swing || state.pitch.t >= state.pitch.duration) return;
+        startSwing(kind === 'power' ? 'power' : 'normal');
+      },
+      selectPitch(id) { if (PITCH_IDS.has(id) && !state.meter.active) state.pitchSel.type = id; },
+      setAim(x, y) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        state.pitchSel.aimX = clamp(x, -1.7, 1.7); state.pitchSel.aimY = clamp(y, 0.6, 4.5);
+      },
+      meterPress() {
+        if (state.userRole !== 'pitch' || state.phase !== 'prePitch') return;
+        if (state.meter.active) stopMeter(); else meterQueued = true; // starts as soon as everyone is set
+      },
+      skip() {
+        if ((state.phase === 'result' || state.phase === 'halfBreak') && state.phaseT > 0.3) resultTime = Math.min(resultTime, state.phaseT);
+      },
+    },
+    /** Test hooks; not part of the view contract. */
+    debug: { get play() { return play; }, get fielders() { return fielders; }, runnerActors },
+  };
+}

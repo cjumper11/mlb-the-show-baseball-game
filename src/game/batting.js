@@ -1,0 +1,51 @@
+import { DEG, clamp } from './constants.js';
+
+const REACH = 1.6; // contact is possible out to this many PCI radii
+
+export const userPciRadius = (difficulty, batter) => difficulty.pci * (0.82 + batter.contact * 0.0026);
+export const timingWindow = (difficulty, batter) => difficulty.window * (0.86 + batter.contact * 0.002);
+
+export function timingLabel(err) {
+  return Math.abs(err) <= 0.02 ? 'good' : err < 0 ? 'early' : 'late';
+}
+
+/**
+ * Turns one swing into whiff or contact.
+ * err: seconds, negative = early. dx, dy: ball minus PCI centre in feet.
+ * Returns {hit:false} or {hit:true, exitVelo, launch, spray (deg, + = right field), quality}.
+ */
+export function resolveSwing({ err, dx, dy, radius, window, kind, batter, ballX, ballY, rng }) {
+  const r = kind === 'power' ? radius * 0.72 : radius;
+  const te = err / (kind === 'power' ? window * 0.92 : window);
+  const pd = Math.hypot(dx, dy) / (r * REACH);
+  const miss = Math.hypot(te, pd);
+  if (miss > 1 + rng.gauss(0.05)) return { hit: false };
+
+  // The barrel sits slightly under the ball's centre line, so a small undercut costs nothing.
+  const barrel = Math.hypot(dx, dy > 0 ? Math.max(0, dy - 0.45 * r) : dy) / (r * REACH);
+  const quality = clamp((1 - te * te) * (1 - barrel ** 1.5), 0, 1);
+  const side = batter.hand === 'R' ? 1 : -1; // early pulls a righty to left field (negative)
+  let spray = te * 60 * side + ballX * 5 + rng.gauss(6);
+  let launch = 10.5 + (dy / r) * 20 + rng.gauss(7 + 5 * miss);
+  let exitVelo = 58 + 44 * quality ** 0.8 + (batter.power - 60) * 0.17 * (0.4 + quality) + rng.gauss(4);
+  if (kind === 'power') { exitVelo += 7.5 * quality + 1; launch += 5; }
+
+  const outside = Math.max(0, Math.abs(ballX) - 0.95, ballY - 3.6, 1.4 - ballY);
+  exitVelo -= outside * 14;
+  // Glancing contact is mostly spoiled foul: straight back off the top, or down the lines.
+  if (rng.chance(clamp(0.1 + (miss - 0.12) * 1.15 + (launch > 40 ? 0.45 : 0), 0.1, 0.92))) {
+    const s = rng.chance(0.5) ? 1 : -1;
+    if (launch > 30 || rng.chance(0.4)) { spray = s * rng.range(120, 180); launch = rng.range(25, 65); }
+    else spray = s * rng.range(50, 85);
+    exitVelo = Math.min(exitVelo, 82);
+  }
+  launch = clamp(launch, -35, 78);
+  if (launch > 38) exitVelo -= (launch - 38) * 0.5;
+  if (launch < -5) exitVelo -= (-5 - launch) * 0.5;
+  return { hit: true, exitVelo: clamp(exitVelo, 38, 117), launch, spray, quality };
+}
+
+export function launchVelocity({ exitVelo, launch, spray }) {
+  const v = exitVelo * 1.4667, c = Math.cos(launch * DEG);
+  return { x: v * c * Math.sin(spray * DEG), y: v * Math.sin(launch * DEG), z: -v * c * Math.cos(spray * DEG) };
+}

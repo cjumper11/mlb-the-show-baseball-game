@@ -1,0 +1,256 @@
+// View entry point: owns the renderer, wires the pieces together and turns game events into feedback.
+import * as THREE from 'three';
+import { CSS } from './style.js';
+import { cls, el } from './dom.js';
+import { clamp, lerp } from './util.js';
+import { createField } from './field.js';
+import { createStadium } from './stadium.js';
+import { createPlayers } from './players.js';
+import { createBall } from './ball.js';
+import { createZone } from './zone.js';
+import { createCamera } from './camera.js';
+import { createFx } from './fx.js';
+import { createAudio } from './audio.js';
+import { createHud } from './hud.js';
+import { createPanels } from './panels.js';
+import { createInput } from './input.js';
+import { createQuality } from './quality.js';
+
+const STEP = 1 / 120, CUT = 0.16;
+const DEFAULT_PITCHES = [['fastball', 'Fastball'], ['curveball', 'Curveball'], ['slider', 'Slider'], ['changeup', 'Changeup']].map(([id, name], i) => ({ id, name, key: String(i + 1) }));
+const MINOR = /^(ball|foul|foul ball|called strike|swinging strike|strike)$/i;
+
+export function createView(container, { constants }) {
+  const pitchTypes = constants.PITCH_TYPES ?? DEFAULT_PITCHES;
+  const nameOf = (id) => pitchTypes.find((p) => p.id === id)?.name ?? '';
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  document.head.appendChild(document.createElement('style')).textContent = CSS;
+  const canvas = el('<canvas class="nd-canvas" aria-label="Baseball field"></canvas>', container);
+  const veil = el('<div class="nd-veil"></div>', container);
+  const ui = el('<div class="nd"></div>', container);
+
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (err) {
+    ui.appendChild(el('<div class="nd-shade"><div class="nd-box"><h2>3D graphics are unavailable</h2><p class="sub">Turn on hardware acceleration in your browser settings, then reload this page.</p></div></div>'));
+    throw err;
+  }
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#050912');
+  scene.add(new THREE.HemisphereLight('#c9d8ff', '#4a5a44', 1.55));
+  const key = new THREE.DirectionalLight('#fff6e6', 1.9); key.position.set(-80, 120, 90); scene.add(key);
+  const rim = new THREE.DirectionalLight('#cfe0ff', 1.15); rim.position.set(110, 130, -190); scene.add(rim);
+
+  const field = createField(scene, constants.fenceDistance, constants.BASES);
+  const stadium = createStadium(scene, constants);
+  const players = createPlayers(scene);
+  const ball = createBall(scene, constants.fenceDistance);
+  const zone = createZone(scene, constants.ZONE);
+  const fx = createFx(scene, reduced);
+  const cam = createCamera(reduced);
+  const audio = createAudio();
+  const quality = createQuality(renderer, { field, stadium });
+
+  let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false;
+  let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, secured = false, cutT = 0, cutTo = 'home', veilShown = 0;
+  const nearest = { x: 0, z: 0 };
+
+  const view = {
+    timeScale: 1, onRematch: null, onPause: null,
+    attach, render, beforeStep, onEvents, showMenu, setPaused,
+    /** diagnostics for development */
+    debug: { renderer, scene, cam, quality, audio, players, ball },
+  };
+
+  const skip = () => game?.input.skip();
+  const mute = () => { hud.setMuted(audio.toggleMute()); panels.sync(); };
+  const hud = createHud(ui, {
+    pitchTypes, onPitch: (id) => { audio.unlock(); game?.input.selectPitch(id); audio.ui(); }, onPause: () => view.onPause?.(), onMute: mute,
+  });
+  hud.setMuted(audio.muted);
+  const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
+  const input = createInput(canvas, {
+    camera: cam, audio, pitchTypes, onMute: mute, onSkip: skip, onMeter: () => { queued = true; },
+    onPause: () => { if (game && game.state.phase !== 'gameOver') view.onPause?.(); },
+  });
+
+  function resize() {
+    const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
+    cam.resize(w / h); quality.resize(w, h); fx.resize(h * quality.ratio);
+    ui.style.fontSize = `${clamp(Math.min(w / 1280, h / 720) * 14, 11, 26).toFixed(2)}px`;
+    input.refresh();
+  }
+  quality.init();
+  resize();
+  new ResizeObserver(resize).observe(container);
+  // compile shaders and upload textures now, so nothing hitches the first time it appears in play
+  renderer.compile(scene, cam.camera);
+  scene.traverse((o) => { const t = o.material?.map; if (t) renderer.initTexture(t); });
+
+  function resetVisuals() {
+    players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
+    view.timeScale = 1; slowT = 0; overT = 0; steps = 0; clock = 0; lastPhase = lastRole = ''; paused = false;
+    hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = secured = false; cutT = 0;
+    audio.duck(false);
+  }
+  function attach(g) {
+    resetVisuals();
+    game = g; input.attach(g);
+    hud.root.hidden = false;
+    cam.home(true);
+    audio.bed(0.5);
+    stadium.drawBoard(g.state);
+  }
+  function showMenu(cb) {
+    menuCb = cb ?? menuCb;
+    resetVisuals();
+    game = null; playing = false; veil.style.opacity = veilShown = 0; input.attach(null); input.setEnabled(false);
+    hud.root.hidden = true; cls(canvas, 'bat', false); cls(canvas, 'aim', false);
+    cam.menu(); audio.bed(0.22); stadium.drawBoard(null);
+    panels.title(menuCb);
+  }
+  function setPaused(on, cb) {
+    if (on && (!game || game.state.phase === 'gameOver')) return; // nothing to pause behind the title or the final score
+    paused = on; audio.duck(on); panels.pause(on, cb, game?.state);
+  }
+  function beforeStep() {
+    if (!game) return;
+    const s = game.state;
+    steps++; prevMeter = s.meter.value;
+    players.beforeStep(s.actors); ball.beforeStep(s.ball);
+  }
+
+  // ---- slow motion: hold at `to` for `hold` real seconds, then ease back to 1
+  function slow(to, hold, ease) { if (reduced) return; slowTo = to; slowT = hold + ease; slowDur = ease; }
+  function updateTime(dt) {
+    const phase = game?.state.phase;
+    if (slowT > 0 && !paused) slowT = Math.max(0, slowT - dt);
+    if (phase !== 'inPlay' && phase !== 'result') slowT = 0;
+    view.timeScale = slowT <= 0 ? 1 : slowT >= slowDur ? slowTo : lerp(1, slowTo, slowT / slowDur);
+  }
+
+  // ---- events
+  function onEvents(events) {
+    if (!game || !events.length) return;
+    const s = game.state, userBats = s.userRole === 'bat', b = s.ball;
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      switch (e.type) {
+        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; audio.release(); hud.notePitch(s.userRole); zone.clearCall(); break;
+        case 'swing': audio.whoosh(); break;
+        case 'contact':
+          hit = e; ball.onContact();
+          if (e.quality < 0.12) audio.tick();
+          audio.crack(e.quality);
+          fx.contact(b.x, b.y, b.z, e.quality); hud.hitRead(e.exitVelo, e.launchAngle, null);
+          if (userBats && e.timing) hud.timing(e.timing, e.timingMs);
+          if (e.quality > 0.62) { slow(0.05, 0.05 + e.quality * 0.03, 0.1); cam.contact(0.05 + e.quality * 0.12); audio.cheer(0.3 + 0.4 * e.quality, 2.2); stadium.cheer(0.5); }
+          break;
+        case 'catch': audio.glove(s.phase === 'inPlay' ? 0.55 : 0.95); if (s.phase !== 'inPlay') inGlove = true; break;
+        case 'throw': audio.release(); break;
+        case 'bounce': audio.bounce(0.6); ball.onGround(); if (Math.hypot(b.x, b.z) < 400) fx.puff(b.x, b.z, 0.9); break;
+        case 'wall': audio.thud(); fx.puff(b.x * 0.99, b.z * 0.99, 1.2); audio.cheer(0.5, 2); break;
+        case 'call':
+          if (!hit) {
+            zone.showCall(e.call, e.x, e.y);
+            if (lastPitch) hud.pitchRead(lastPitch.mph, nameOf(lastPitch.pitchType));
+            if (userBats && e.timing) hud.timing(e.timing, e.timingMs);
+          }
+          if (e.call === 'strike') audio.cheer(0.12, 0.8);
+          break;
+        case 'homeRun': {
+          const t = s.half === 'top' ? s.teams.away : s.teams.home;
+          homer = true;
+          hud.callout('Home run', e.distance ? `${Math.round(e.distance)} feet` : '', 'hr', t.primary, 6);
+          if (hit) hud.hitRead(hit.exitVelo, hit.launchAngle, e.distance);
+          slow(0.45, 0.9, 0.7); audio.cheer(1, 5); stadium.cheer(1); audio.sting('homer'); fx.fireworks(t.primary);
+          break;
+        }
+        case 'hitResult': if (hit) hud.hitRead(e.exitVelo ?? hit.exitVelo, hit.launchAngle, e.distance > 0 ? e.distance : null); break;
+        case 'out': if (e.kind !== 'strikeout') { audio.cheer(0.32, 1.4); if (userBats) audio.groan(0.18); } break;
+        case 'strikeout': audio.cheer(0.45, 1.8); if (!userBats) { audio.sting('strikeout'); stadium.cheer(0.45); } break;
+        case 'walk': audio.groan(0.15); break;
+        case 'run': audio.cheer(0.7, 2.6); stadium.cheer(0.75); audio.sting('score'); break;
+        case 'inningChange': audio.sting('side'); break;
+        case 'gameOver': audio.sting('final'); audio.cheer(0.9, 5); stadium.cheer(1); break;
+      }
+    }
+  }
+
+  function enterPhase(s) {
+    const ph = s.phase;
+    secured = false;
+    if (ph === 'result' && s.lastResult) {
+      const { text, detail } = s.lastResult, team = s.half === 'top' ? s.teams.away : s.teams.home;
+      if (!homer) { const minor = MINOR.test(text); hud.callout(text, minor ? '' : detail, minor ? '' : 'big', team.primary, minor ? 1.1 : 2.1); }
+    } else if (ph !== 'result' && ph !== 'inPlay') hud.clearCallout();
+    if (ph === 'halfBreak') panels.inningBreak(s, skip); else if (panels.hasBreak) panels.inningBreak(null);
+    if (ph === 'result' && homer && !reduced) { cutT = CUT * 2; cutTo = 'trot'; }
+    if (ph === 'prePitch' || ph === 'halfBreak') { cutTo = 'home'; cutT = cam.mode === 'trot' || (cam.mode === 'play' && (reduced || cam.distanceHome > 90)) ? CUT * 2 : 0; }
+    if (ph === 'prePitch') {
+      queued = false; if (hit) { hit = null; hud.clearRead(); }
+      input.refresh();
+      const full = s.balls === 3 && s.strikes === 2, scoring = !!(s.bases[1] || s.bases[2]);
+      const close = s.inning >= (s.innings ?? 3) && Math.abs(s.teams.away.runs - s.teams.home.runs) <= 1;
+      audio.bed(0.45 + (full ? 0.2 : 0) + (scoring ? 0.16 : 0) + (close ? 0.14 : 0)); // the park gets louder when it matters
+      if (full && scoring) audio.sting('rally');
+    }
+    if (ph === 'windup') {
+      zone.clearCall();
+      if (s.userRole === 'pitch') audio.meter(Math.abs(s.meter.value - s.meter.target) <= s.meter.window);
+    }
+  }
+
+  /** Defender closest to the ball, or to where it will come down. */
+  function findNear(s) {
+    if (s.phase !== 'inPlay' || !ball.visible) return null;
+    const L = ball.landing, tx = L.active ? L.x : ball.x, tz = L.active ? L.z : ball.z, side = s.half === 'top' ? 'home' : 'away';
+    let best = 130 * 130, found = false;
+    for (let i = 0; i < s.actors.length; i++) {
+      const a = s.actors[i]; if (a.team !== side) continue;
+      const d = (a.x - tx) ** 2 + (a.z - tz) ** 2;
+      if (d < best) { best = d; nearest.x = a.x; nearest.z = a.z; found = true; }
+    }
+    return found ? nearest : null;
+  }
+
+  function hitterOf(s) {
+    for (let i = 0; i < s.actors.length; i++) if (s.actors[i].id === s.batter?.id) return s.actors[i];
+    return null;
+  }
+
+  function render(alpha, frameDt) {
+    const dt = paused ? 0 : frameDt;
+    uiClock += dt;
+    updateTime(frameDt);
+    const s = game?.state;
+    if (s) {
+      alpha = clamp(alpha, 0, 1);
+      const t = Math.max(0, (steps + alpha - 1) * STEP), gdt = clamp(t - clock, 0, 0.1);
+      clock = Math.max(clock, t);
+      if (s.phase !== lastPhase) { enterPhase(s); lastPhase = s.phase; }
+      if (s.userRole !== lastRole) { lastRole = s.userRole; input.refresh(); }
+      stadium.drawBoard(s);
+
+      // play over and the ball at rest off the ground: a fielder has it, so do not leave it hanging in the air
+      if (s.phase === 'result' && hit && !homer && (ball.isHeld || (s.ball.y > 0.8 && Math.abs(ball.sx) + Math.abs(ball.sy) + Math.abs(ball.sz) < 0.01))) secured = true;
+      ball.render(s, alpha, cam.camera, gdt, clock, secured || (inGlove && cam.mode === 'home' && s.ball.z > 2.5));
+      // long trips back to the plate are a quick dissolve instead of a whip pan
+      if (cutT > 0) { const was = cutT; cutT = Math.max(0, cutT - dt); if (was > CUT && cutT <= CUT) { if (cutTo === 'trot') cam.trot(); else cam.home(true); } }
+      const v = Math.round((1 - Math.abs(cutT / CUT - 1)) * 50) / 50; if (v !== veilShown) { veilShown = v; veil.style.opacity = v; }
+      cam.update(dt * Math.max(view.timeScale, 0.25), s, ball, findNear(s), homer, cutT > CUT, cam.mode === 'trot' ? hitterOf(s) : null);
+      ball.hold(players.render(s, alpha, gdt, clock, cam.camera.position, ball), gdt);
+      zone.update(s, dt, cam.atPlate);
+      hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
+
+      const nowPlaying = !paused && !panels.blocking && s.phase !== 'gameOver';
+      if (nowPlaying !== playing) { playing = nowPlaying; input.setEnabled(playing); }
+      const live = playing && (s.phase === 'prePitch' || s.phase === 'windup' || s.phase === 'pitch');
+      cls(canvas, 'bat', live && s.userRole === 'bat'); cls(canvas, 'aim', live && s.userRole === 'pitch');
+      if (s.phase === 'gameOver') { overT += dt; if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu()); }
+    } else cam.update(frameDt, null, ball, null, false);
+    fx.update(dt); stadium.update(uiClock, dt, reduced);
+    quality.frame(frameDt, !s || (s.phase !== 'pitch' && s.phase !== 'windup'));
+    renderer.render(scene, cam.camera);
+  }
+  return view;
+}
