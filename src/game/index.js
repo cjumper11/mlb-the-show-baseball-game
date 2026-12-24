@@ -7,6 +7,7 @@ import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
 import { addFatigue, createPitch, pitchMph, pitchPosition, pitchScatter } from './pitch.js';
 import { PCI_REACH, POWER_PCI, launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
 import { choosePitch, planSwing } from './cpu.js';
+import { createDerby, derbyBatter, derbyLevel, derbyPitch, derbySettled, scoreDerby } from './derby.js';
 import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
 import { carryBall, createPlay } from './play.js';
 import {
@@ -19,9 +20,9 @@ const CPU_WAIT = 1.5, OPENING_WAIT = 2.5, SETTLE_LIMIT = 4;
 const PITCH_IDS = new Set(PITCH_TYPES.map((p) => p.id));
 const PITCH_NAME = Object.fromEntries(PITCH_TYPES.map((p) => [p.id, p.name]));
 
-export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {}) {
+export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode = 'game' } = {}) {
   const rng = createRng(seed);
-  const level = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran;
+  const base = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran, level = mode === 'derby' ? derbyLevel(base) : base;
   const teams = createTeams();
   const state = {
     phase: 'prePitch', phaseT: 0, userRole: 'bat', inning: 1, half: 'top', balls: 0, strikes: 0, outs: 0,
@@ -31,8 +32,11 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     meter: { active: false, value: 0, target: 0.8, window: level.meterWindow },
     ball: { x: 0, y: 4, z: -60, visible: false },
     pitch: null, guide: null, swing: null, actors: [], lastResult: null, winner: null,
-    landing: null, boxScore: createBoxScore(teams), innings, difficulty,
+    landing: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
+    derby: mode === 'derby' ? createDerby() : null,
   };
+  const derby = state.derby;
+  if (derby) teams.away.nextBatter = derbyBatter;
   let events = [];
   const emit = (e) => events.push(e);
 
@@ -62,8 +66,8 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     const side = battingSide(state), team = teams[side];
     const player = team.batters[team.nextBatter];
     state.batter = player;
-    const box = boxSpot(player.hand);
-    batterActor = createActor(player, 'batter', side, box.x + Math.sign(box.x) * 7, box.z + 5);
+    const box = boxSpot(player.hand), walk = derby ? 0 : 1; // the derby hitter never leaves the box
+    batterActor = createActor(player, 'batter', side, box.x + Math.sign(box.x) * 7 * walk, box.z + 5 * walk);
     batterActor.base = 0;
     state.actors.push(batterActor);
     state.pci.r = userPciRadius(level, player);
@@ -143,6 +147,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     for (const a of state.actors) { a.route = []; if (a.team === winner) setAction(a, 'celebrate', true); else setAction(a, 'idle'); }
   }
   function finishResult() {
+    if (derby) return derby.outs >= derby.limit ? endGame('away') : beginPrePitch(0.45);
     if (isWalkOff(state, innings)) return endGame('home');
     if (state.outs < 3) return beginPrePitch();
     const winner = winnerAfterHalf(state, innings);
@@ -152,6 +157,21 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     state.lastResult = null; state.pitch = null; state.swing = null; state.ball.visible = false;
     setPhase('halfBreak'); resultTime = 2.4;
     emit({ type: 'inningChange', inning: state.inning, half: state.half });
+  }
+
+  // ---- home run derby -----------------------------------------------------
+  function derbyResult(kind, distance, text) {
+    const { over, longest } = scoreDerby(derby, kind, distance);
+    resetCount(state); state.outs = 0; state.pitcher.fatigue = 0;
+    emit({ type: 'derby', kind, distance, longest, homers: derby.homers, outs: derby.outs, over });
+    showResult(text, kind === 'homer' ? `${distance} feet${longest && derby.homers > 1 ? ', your longest' : ''}` : '', kind === 'homer' ? 1.5 : kind === 'take' ? 0.7 : 1);
+  }
+  function finishDerbyPlay() {
+    const { flight } = play, homer = flight.homeRunIdx >= 0, distance = Math.round(flight.distance);
+    ballHolder = null; play = null; caughtBall = false;
+    batterActor.leaving = true; batterActor.route = []; // replaced in the box before the next pitch
+    state.bases.fill(null); state.landing = null;
+    derbyResult(homer ? 'homer' : 'out', distance, homer ? 'Home run' : flight.fair ? `${distance} feet` : 'Foul');
   }
 
   // ---- pitching -----------------------------------------------------------
@@ -225,6 +245,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
       type: 'call', call, x: pitch.plateX, y: pitch.plateY,
       timing: swing ? timingLabel(err) : null, timingMs: swing ? Math.round(err * 1000) : 0, aim: swing ? aimInfo(swing) : null,
     });
+    if (derby) return derbyResult(swing ? 'out' : 'take', 0, swing ? 'Swing and a miss' : 'Taken');
     history.push({ type: pitch.type, x: pitch.plateX, y: pitch.plateY, mph: pitch.mph });
     const detail = `${Math.round(pitch.mph)} mph ${PITCH_NAME[pitch.type].toLowerCase()}`;
     const ended = applyCall(state, call);
@@ -293,7 +314,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     moveIdleActors(dt);
     if (state.userRole === 'bat') {
       if (state.phaseT >= waitBeforePitch && settled()) {
-        beginWindup({ ...choosePitch({ state, pitcher: state.pitcher, batter: state.batter, profile: level.cpuPitch, rng, last: history[history.length - 1] }), miss: 0 });
+        beginWindup(derby ? derbyPitch({ difficulty, rng }) : { ...choosePitch({ state, pitcher: state.pitcher, batter: state.batter, profile: level.cpuPitch, rng, last: history[history.length - 1] }), miss: 0 });
       }
       return;
     }
@@ -370,7 +391,11 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
           if (fielders.P.actionT >= WINDUP_RELEASE - 1e-9) releasePitch();
           break;
         case 'pitch': stepPitch(dt); break;
-        case 'inPlay': { const res = play.step(dt); if (res) finishPlay(res); break; }
+        case 'inPlay': {
+          const res = play.step(dt);
+          if (derby) { if (res || derbySettled(play)) finishDerbyPlay(); } else if (res) finishPlay(res);
+          break;
+        }
         case 'result':
           moveIdleActors(dt);
           if (ballHolder) carryBall(state.ball, ballHolder, dt); else stepReturnToss();
@@ -392,7 +417,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
       swing(kind = 'normal') {
         // Only a live pitch can be swung at; presses during the windup or after it crosses are ignored.
         if (state.userRole !== 'bat' || state.phase !== 'pitch' || state.swing || caughtBall) return;
-        startSwing(kind === 'power' ? 'power' : 'normal');
+        startSwing(derby || kind === 'power' ? 'power' : 'normal'); // nobody bunts in a derby
       },
       selectPitch(id) { if (PITCH_IDS.has(id) && !state.meter.active) state.pitchSel.type = id; },
       setAim(x, y) {
