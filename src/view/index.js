@@ -64,7 +64,7 @@ export function createView(container, { constants }) {
     } else { audio.rise(0); if (s.phase !== 'inPlay') carry = 0; }
     audio.hush(s.phase === 'windup' && (s.strikes === 2 || s.balls === 3) ? 0.55 : 1);
   }
-  let swingTint = 'good';
+  let swingTint = 'good', told = false; // told: this miss has been explained
   const nearest = { x: 0, z: 0 };
 
   const view = {
@@ -181,11 +181,11 @@ export function createView(container, { constants }) {
       report.note(e, s, userBats);
       if (e.type === 'swing' && userBats) storage.set(timingKey(), game.timing.save().join(','));
       switch (e.type) {
-        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
+        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = told = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
         case 'swing':
           audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
         case 'lateSwing': audio.whoosh(); audio.miss(); hud.timing(e, 'miss'); break;
-        case 'whiff': if (userBats) audio.miss(); break;
+        case 'whiff': if (userBats) { audio.miss(); hud.timing(e, 'miss'); told = true; } break; // say why as the bat goes by, not when the umpire calls it
         case 'contact':
           hit = e; ball.onContact();
           if (e.quality < 0.3) { audio.clunk(1 - e.quality); players.jam = 1 - e.quality * 2; } else audio.crack(e.quality);
@@ -207,7 +207,7 @@ export function createView(container, { constants }) {
           if (!hit) {
             zone.showCall(e.call, e.x, e.y);
             if (lastPitch) hud.pitchRead(lastPitch.mph, nameOf(lastPitch.pitchType) + (lastPitch.setup >= 0.62 ? ', well set up' : ''));
-            if (userBats && e.timing) hud.timing(e, 'miss');
+            if (userBats && e.timing && !told) hud.timing(e, 'miss');
           }
           if (e.call === 'strike') audio.cheer(0.12, 0.8);
           break;

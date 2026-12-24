@@ -238,14 +238,15 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     swing.done = true;
     const user = state.userRole === 'bat', miss = 1 - level.assist;
     const { err } = swing;
-    if (caughtBall) return emit({ type: 'whiff' });
+    const missed = { type: 'whiff', timing: timingLabel(err), timingMs: Math.round(err * 1000), aim: aimInfo(swing) };
+    if (caughtBall) return emit(missed);
     const contact = resolveSwing({
       err, dx: user ? swing.dx * miss : swing.dx, dy: user ? swing.dy * miss : swing.dy,
       radius: user ? state.pci.r : 0.38 + batter.contact * 0.0014,
       window: timingWindow(user ? level.window : CPU_WINDOW, batter),
       kind: swing.type, batter, ballX: pitch.plateX, ballY: pitch.plateY, rng,
     });
-    if (!contact.hit) return emit({ type: 'whiff' });
+    if (!contact.hit) return emit(missed);
     emit({
       type: 'contact', exitVelo: Math.round(contact.exitVelo), launchAngle: Math.round(contact.launch), quality: contact.quality,
       timing: timingLabel(err), timingMs: Math.round(err * 1000), aim: aimInfo(swing),

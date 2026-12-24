@@ -47,7 +47,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
   const B = card(bat), P = card(pit), today = $(bat, '.td'), order = $(bat, '.od'), fat = $(pit, '.nd-fat'), fatBar = $(fat, 's'), pc = $(pit, '.pc');
 
   const dock = el('<div class="nd-dock"></div>', hud);
-  const time = el('<div class="nd-time nd-panel" hidden><div class="w"><span></span><small class="nd-num"></small></div><div class="nd-gauge"><div class="ok"></div><div class="pt"></div></div><div class="lb"><span>Early</span><span>Good</span><span>Late</span></div><div class="why"></div></div>', dock);
+  const time = el('<div class="nd-time nd-panel" hidden><div class="w"><span></span><small class="nd-num"></small></div><div class="more"><div><div class="nd-gauge"><div class="ok"></div><div class="pt"></div></div><div class="lb"><span>Early</span><span>Good</span><span>Late</span></div><div class="why"></div></div></div></div>', hud);
   const tw = $(time, '.w span'), tms = $(time, '.w small'), tpt = $(time, '.pt'), twhy = $(time, '.why');
   const hint = el('<div class="nd-hint nd-panel" hidden></div>', dock);
   const cons = el(`<div class="nd-cons" hidden><div class="nd-pitches"></div>
@@ -148,6 +148,8 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
         slide(pin, meterValue); scaleX(fill, meterValue);
         text(cap, m.active ? (touch ? 'Press Stop in the band' : 'Click in the band') : !pre ? 'Delivered' : queued ? 'Getting set' : touch ? 'Aim, then press Throw' : 'Click or Space to start');
       }
+      // the open side of the plate: away from the hitter, and clear of the ball and the circle
+      if (now >= timeOff && now >= readOff && s.batter) cls(hud, 'lefty', s.batter.hand === 'L');
       const wantTime = now < timeOff; show(time, wantTime);
       const teach = !wantTime && ((user === 'bat' && live && seenBat < 8) || (user === 'pitch' && pre && seenPit < 2));
       if (teach) setHint(user === 'bat' ? (s.difficulty === 'rookie' && seenBat % 2 === 0 ? 'rookie' : 'bat') : 'pit');

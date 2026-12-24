@@ -34,10 +34,14 @@ export const TOUCH_CSS = `
 .nd.tall .nd-boxes{grid-template-columns:1fr;gap:.8em}.nd.tall .nd-line{font-size:1em}.nd.tall .nd-line td:first-child{padding-right:.5em}
 .nd.tall .nd-title{padding:0 18px;background:linear-gradient(0deg,rgba(5,9,18,.94) 0,rgba(5,9,18,.8) 55%,rgba(5,9,18,.15) 100%);justify-content:flex-end;padding-bottom:calc(26px + env(safe-area-inset-bottom,0px))}
 .nd.tall .nd-title h1{font-size:6em}.nd.tall .nd-title .nd-diff{width:100%}.nd.tall .nd-title .nd-diff button{min-height:46px}.nd.tall .nd-how{max-width:100%}
+.nd.tall .nd-time,.nd.tall .lefty .nd-time{top:max(68.5%,calc(100% - 262px - env(safe-area-inset-bottom,0px)));width:17em}.nd.tall .nd-time{right:1em}.nd.tall .lefty .nd-time{right:auto;left:1em}
+.nd.tall .nd-time .lb{display:none}.nd.tall .nd-time:not(.best) .w{font-size:1.55em}
+.nd.tall .lefty .nd-read{top:10.6em;left:1em;right:auto}
 /* phone on its side */
 .nd.touch.flat .nd-dock{bottom:.7em;width:min(33em,calc(100vw - 460px))}
 .nd.touch.flat .nd-pitches{grid-template-columns:1fr 1fr}
 .nd.touch.flat .nd-card.r{right:auto;left:11.5em;top:6.7em}.nd.touch.flat .nd-read{top:5.6em}
+.nd.touch.flat .nd-time{top:11.3em;width:16em}.nd.touch.flat .lefty .nd-time{top:16em}.nd.touch.flat .lefty .nd-read{top:10.4em}
 .nd.touch.flat .nd-title h1{font-size:3em}.nd.touch.flat .nd-title h1 span{display:inline;margin-left:.25em}.nd.touch.flat .nd-title .lead{margin:.4em 0 .6em}.nd.touch.flat .nd-title .nd-set{margin-top:.6em;display:flex;flex-wrap:wrap;gap:.5em 1.6em}
 .nd.touch.flat .nd-touch .tip{bottom:18px;width:150px}
 `;
