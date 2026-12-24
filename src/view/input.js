@@ -32,11 +32,15 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
     nx = ((e.clientX - r.left) / r.width) * 2 - 1; ny = 1 - ((e.clientY - r.top) / r.height) * 2; moved = true;
     aim();
   }
-  function act(kind) {
+  let frameAt = 0, frameLag = 0;
+  /** Seconds between the last simulated moment and this press: presses land between frames, and that must not read as early. */
+  const ageOf = (stamp) => (stamp > 0 && frameAt > 0 ? (stamp - frameAt) / 1000 - frameLag : 0);
+  function act(kind, stamp) {
     const s = game.state;
+    if (s.phase === 'result' && s.userRole === 'bat' && (game.input.swing(kind) || s.phaseT < 0.7)) return;
     if (s.phase === 'result' || s.phase === 'halfBreak') { if (s.phaseT > 0.4) onSkip(); return; }
     if (s.phase === 'inPlay') { if (s.phaseT > 1.1) onHurry?.(); return; }
-    if (s.userRole === 'bat') game.input.swing(kind); else if (kind === 'normal' || s.meter.active) { onMeter(); game.input.meterPress(); }
+    if (s.userRole === 'bat') game.input.swing(kind, ageOf(stamp)); else if (kind === 'normal' || s.meter.active) { onMeter(); game.input.meterPress(ageOf(stamp)); }
   }
   const live = () => game && enabled;
 
@@ -63,7 +67,7 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
     }
     if (!live()) return;
     point(e);
-    if (e.button === 0) act('normal'); else if (e.button === 2) act('power');
+    if (e.button === 0) act('normal', e.timeStamp); else if (e.button === 2) act('power', e.timeStamp);
   };
   const onKey = (e) => {
     audio.unlock();
@@ -75,7 +79,7 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
     if (k === ' ' || k === 'Enter' || k === 'Shift') {
       e.preventDefault();
       if (e.repeat) return;
-      if (k === 'Enter') { if (game.state.phase === 'inPlay') act('normal'); else if ((game.state.phase === 'result' || game.state.phase === 'halfBreak') && game.state.phaseT > 0.15) onSkip(); } else act(k === ' ' ? 'normal' : 'power');
+      if (k === 'Enter') { if (game.state.phase === 'inPlay') act('normal'); else if ((game.state.phase === 'result' || game.state.phase === 'halfBreak') && game.state.phaseT > 0.15) onSkip(); } else act(k === ' ' ? 'normal' : 'power', e.timeStamp);
     } else if (!e.repeat && keyToPitch.has(k) && game.state.userRole === 'pitch') { game.input.selectPitch(keyToPitch.get(k)); audio.ui(); }
   };
   const noMenu = (e) => e.preventDefault();
@@ -91,10 +95,13 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
   canvas.parentElement.addEventListener('contextmenu', noMenu);
 
   return {
+    get device() { return touching ? 'touch' : 'mouse'; },
     attach(g) { game = g; for (const k in spot) { spot[k].x = 0; spot[k].y = 2.5; } },
     setEnabled(v) { enabled = v; if (v) aim(); },
     /** From the on-screen buttons. */
-    press(kind) { audio.unlock(); touching = true; if (live()) { sendSpot(); act(kind); } },
+    press(kind, stamp) { audio.unlock(); touching = true; if (live()) { sendSpot(); act(kind, stamp); } },
+    /** at: when this frame began (ms). lag: how far the drawn moment trails the simulation (s). */
+    frame(at, lag) { frameAt = at; frameLag = lag; },
     /** Re-send the pointer when roles change or a new pitch is set up. */
     refresh: aim,
   };

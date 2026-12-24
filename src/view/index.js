@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { CSS } from './style.js';
 import { cls, el } from './dom.js';
-import { clamp, lerp } from './util.js';
+import { clamp, lerp, storage } from './util.js';
+import { createCalibration } from './calibrate.js';
 import { createField } from './field.js';
 import { createStadium } from './stadium.js';
 import { createPlayers } from './players.js';
@@ -57,7 +58,8 @@ export function createView(container, { constants }) {
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
-  let swingTint = 'good';
+  const calibration = createCalibration(storage);
+  let swingTint = 'good', shiftUsed = 0;
   const nearest = { x: 0, z: 0 };
 
   const view = {
@@ -82,7 +84,7 @@ export function createView(container, { constants }) {
     onPause: () => { if (game && game.state.phase !== 'gameOver') view.onPause?.(); },
   });
 
-  const touch = createTouch(ui, { onPress: (kind) => input.press(kind), onEnable: () => { hud.setTouch(); panels.setTouch(); } });
+  const touch = createTouch(ui, { onPress: (kind, stamp) => input.press(kind, stamp), onEnable: () => { hud.setTouch(); panels.setTouch(); } });
   if (window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) touch.enable();
   function resize() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
@@ -151,8 +153,11 @@ export function createView(container, { constants }) {
       const e = events[i];
       report.note(e, s, userBats);
       switch (e.type) {
-        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
-        case 'swing': audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
+        case 'pitchReleased': game.input.setTimingShift(shiftUsed = calibration.shift(input.device)); lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
+        case 'swing':
+          if (userBats && s.swing) { calibration.add(input.device, s.swing.err, shiftUsed); }
+          audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
+        case 'lateSwing': audio.whoosh(); audio.miss(); hud.timing(e, 'miss'); break;
         case 'whiff': if (userBats) audio.miss(); break;
         case 'contact':
           hit = e; ball.onContact();
@@ -249,6 +254,7 @@ export function createView(container, { constants }) {
       alpha = clamp(alpha, 0, 1);
       const t = Math.max(0, (steps + alpha - 1) * STEP), gdt = clamp(t - clock, 0, 0.1);
       clock = Math.max(clock, t);
+      input.frame(document.timeline?.currentTime ?? performance.now(), (1 - alpha) * STEP);
       if (s.phase !== lastPhase) { enterPhase(s); lastPhase = s.phase; }
       if (s.userRole !== lastRole) { lastRole = s.userRole; input.refresh(); }
       stadium.drawBoard(s);

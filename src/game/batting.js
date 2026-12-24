@@ -1,5 +1,6 @@
 import { DEG, clamp } from './constants.js';
 
+const lerp = (a, b, k) => a + (b - a) * k;
 const REACH = 1.6; // contact is possible out to this many PCI radii
 
 export const userPciRadius = (difficulty, batter) => difficulty.pci * (0.82 + batter.contact * 0.0026);
@@ -26,9 +27,10 @@ export function resolveSwing({ err, dx, dy, radius, window, kind, batter, ballX,
   const barrel = Math.hypot(dx, dy > 0 ? Math.max(0, dy - 0.45 * r) : dy) / (r * REACH);
   const slip = Math.max(0, Math.abs(err) - 0.015) / (window - 0.015); // a small slip costs nothing, then it bites
   let quality = clamp((1 - slip ** 1.3) * (1 - barrel ** 1.5), 0, 1);
+  const pure = clamp((quality - 0.85) / 0.1, 0, 1); // squared up: a reliable line drive
   const side = batter.hand === 'R' ? 1 : -1; // early pulls a righty to left field (negative)
-  let spray = te * 60 * side + ballX * 5 + rng.gauss(6);
-  let launch = 13 + (dy / r) * 22 + rng.gauss(11 - 3 * quality + 5 * miss);
+  let spray = te * 60 * side + ballX * 5 + rng.gauss(12 - 4 * pure);
+  let launch = 11 + 7 * pure + (dy / r) * 22 + rng.gauss(lerp(17 - 5 * quality + 5 * miss, 8, pure));
   let exitVelo = 58 + 41.5 * quality ** 0.8 + (batter.power - 60) * 0.17 * (0.4 + quality) + rng.gauss(4.5 - 2 * quality);
   if (kind === 'power') { exitVelo += 7.5 * quality + 1; launch += 5; }
 

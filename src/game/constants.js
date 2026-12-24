@@ -49,19 +49,19 @@ export const DIFFICULTY = {
   rookie: {
     flight: 1.9, window: 0.115, pci: 0.76, assist: 0.42, guide: 'full',
     meterTime: 1.05, meterWindow: 0.07, userScatter: 0.85,
-    cpuPitch: { scatter: 1.15, middle: 0.25, nibble: 0.4 },
+    cpuPitch: { scatter: 1.15, middle: 0.25, nibble: 0.4, waste: 0.85 },
     cpuBat: { timing: 0.0255, place: 0.285, chase: 1.2, zoneSwing: -0.05 },
   },
   veteran: {
     flight: 1.55, window: 0.08, pci: 0.57, assist: 0.32, guide: 'late',
     meterTime: 0.9, meterWindow: 0.05, userScatter: 1,
-    cpuPitch: { scatter: 1, middle: 0.16, nibble: 0.65 },
+    cpuPitch: { scatter: 1, middle: 0.16, nibble: 0.65, waste: 1 },
     cpuBat: { timing: 0.0235, place: 0.26, chase: 1, zoneSwing: 0 },
   },
   legend: {
     flight: 1.25, window: 0.075, pci: 0.52, assist: 0.2, guide: null,
     meterTime: 0.75, meterWindow: 0.036, userScatter: 1.15,
-    cpuPitch: { scatter: 0.8, middle: 0.06, nibble: 0.85 },
+    cpuPitch: { scatter: 0.8, middle: 0.06, nibble: 0.85, waste: 0.92 },
     cpuBat: { timing: 0.0205, place: 0.232, chase: 0.7, zoneSwing: 0.04 },
   },
 };
