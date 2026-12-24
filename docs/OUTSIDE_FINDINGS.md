@@ -7,15 +7,27 @@ Labels: **[code]** read in the source, **[measured]** run and timed, **[sourced]
 
 Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" means it is on `claude/overnight-gameplay`, tested and ready to merge.
 
-1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. Keep a median of the last 12 swing errors inside 130 ms, move `USER_LEAD` by half of it, cap at 30 ms, save per device. Why first: it is the cheapest way to make hitting feel fair without widening the window. *Effort: small. Yours, it is hitting code.* [sourced, see "Real swing timing"]
+1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: a player with average skill whose clicks land 80 ms late hits .161 on Rookie and .084 on Veteran, and nothing on screen can tell them it is their screen. `game/timing.js` now learns the steady part (median of the last 12 swings, 70% of it, at most 45 ms), saves it per device, and leaves the scatter alone. *Built.* 40 games a row, average player: [measured]
+
+   | Steady offset | Rookie before, after | Veteran before, after | Legend before, after |
+   |---|---|---|---|
+   | none | .480, .469 | .352, .335 | .318, .296 |
+   | 50 ms late | .391, .384 | .200, .297 | .149, .255 |
+   | 80 ms late | .161, .333 | .084, .252 | .066, .175 |
+
+   The "none" row moves only within the noise of 40 games. It touches two lines of `startSwing`; `USER_LEAD` and the windows are unchanged. All three balance tests pass with it.
 2. **Make the first home run a moment.** Slow-motion swing, then the ball landing in the seats. *Built (replay).* [judgement; the best Claude-made baseball project also leads with replays]
 3. **A quick mode that starts in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* [measured]
 4. **Show the pitching duel.** The hitter already remembered pitches but the player could not see it, and random pitching worked as well as a plan. *Built (readiness bars and sequencing).* [measured]
+   **And give each hitter a face.** Every hitter now has hot and cold parts of the strike zone, tinted red and blue while you aim. On Veteran, working the cold spots holds hitters to .256 with 32% strikeouts; feeding the hot ones gives up .359 with 11%. This keeps innings two and three different from the first, because each hitter needs his own plan. In the majors hitters gain steadily as a game goes on, about 13 points of wOBA each time through, with no sudden jump [sourced: [Brill and others](https://arxiv.org/pdf/2210.06724)], and tiring arms plus the hitter's memory already give this game that slope. *Built.* [measured]
 5. **Cut the dead time.** The ball in play is about a third of a game, with single waits up to 10 seconds and nothing to do. A press now runs the rest of the play fast; the longest wait fell to 5 seconds and games run 1 to 2 minutes shorter. *Built.* [measured]
 6. **Tell the player what to change next game.** The final card now shows every swing on an early to late strip, one timing tip, the hardest hit, the best pitch, and suggests the next level after a comfortable win. *Built.* [judgement; it answers "why did I miss" across a game, not only one swing]
 7. **Settle the balance figure.** With an average player over 80 games a level (another seed set): Rookie .474, Veteran .346, Legend .276 for the player; win rates 86%, 54%, 30%. The order is right. The tests use one seed set and tight limits, so they pass or fail by luck. Use at least 200 games, or widen the limits by .02. *Effort: small. Yours.* [measured]
 8. **Give a reason to play again.** The best small games keep a running record. The final card now keeps wins and losses per level and the hardest hit ever, saved on the device; the derby keeps its best. *Built.* Next step if wanted: show the record on the title screen. *Effort: small.* [judgement]
-9. **A woodier bat.** `crack()` put most of its energy low and very high. It now centres on 500 to 1000 Hz and dies in half the time, as a real solid hit does. *Built. Nobody has listened to it, only measured it; undo it if it sounds worse.* [sourced and measured]
+9. **Sound like a ballpark.** *Built. Measured, not listened to; each part is separate, so undo any that sounds worse.*
+   - **Bat:** `crack()` put most of its energy low and very high. It now centres on 400 to 1000 Hz and dies in half the time, as a real solid hit does. [sourced: Adair, below; measured]
+   - **Crowd:** noise at real games peaks at 630 Hz to 1 kHz and rolls off steeply above. [sourced: [BYU crowd study](https://physics.byu.edu/docs/publication/11932)] The old cheer peaked at 2000 Hz and was still strong at 5000, which reads as static. The new one is built from bands that flutter at the speed of speech and peaks at 800 Hz. Building it costs about 40 to 75 ms once, on the first press. [measured]
+   - **Moments:** whistles on big cheers, and the park claps together when the inning is one strike from over.
 10. **Hold frame rate on phones after the realism pass.** Smoothness is part of timing: a swing game that drops frames feels unfair before it looks bad. Start phones on Low or Medium and let quality rise, never the other way round. [judgement]
 11. **Rename the repository before sharing it.** See "The name" below. *Effort: minutes. The owner's decision.* [sourced]
 
@@ -70,9 +82,11 @@ Only games whose makers say Claude wrote them.
 
 - **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
 - **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
-- **Bat sound** (`crack()` in `audio.js` only).
+- **Timing that adapts to the player** (`game/timing.js`, two lines in `startSwing`, load and save in `view/index.js`). New tests in `test/timing.test.js`.
+- **Hot and cold zones** (`game/scout.js`, one factor in `planSwing`, `view/heat.js`). Tests in `test/pitching.test.js`.
+- **Bat and crowd sound** (`audio.js`, plus one line for the claps in `index.js`).
 
-**Balance warning for the lead:** `balance-veteran` allows an average player up to .360. Main passes with its seeds (.336) but measures .374 and .384 with two other sets of 80 games, so the true figure is about .365 and the test passes by luck. My pitching change shifts the seeds and lands on .361. Legend is the same (limit .310, now .320). I left the hitting code and the limits alone because you are retuning them.
+**Balance warning for the lead:** `balance-veteran` allows an average player up to .360. Main passes with its seeds (.336) but measures .374 and .384 with two other sets of 80 games, so the true figure is about .36 and the result depends on the seeds. All three pass on this branch as it stands now. I left the hitting code and the limits alone because you are retuning them.
 
 ## Status from the lead
 
@@ -90,3 +104,10 @@ Only games whose makers say Claude wrote them.
 - **Also new:** presses are timed by when they happened, not by the frame; a swing after the catch now gets an answer; the realistic players, park, light and crowd.
 - **Declined for now:** renaming the repository. That is the owner's decision.
 - **Next, from `docs/ROADMAP.md`:** computer hitters that miss instead of watching (7), the timing card's position (8), crowd sound that follows the ball (9), performance on phones (18).
+
+### Third merge
+
+- **Taken:** `game/timing.js` (it corrects more than mine and is measured, so `view/calibrate.js` is gone), hot and cold zones, the crowd rebuilt from measured noise, whistles and claps.
+- **Changed on the way in:** saved timing uses a new key, `lag.*`, because an earlier build stored another format under `timing.*`.
+- **Added:** computer hitters chase and miss more with two strikes (roadmap 7), the crowd rises with a deep fly ball and hushes on two strikes or three balls, and the mitt pops harder on fast pitches (roadmap 9).
+- **Please start new work from `main`.** `src/view` is being tuned for smoothness, the timing card and player motion until about 11:30 UTC. Best next: independent playtests of the merged build (pacing, fairness, confusing moments), and small fixes in `src/game`.

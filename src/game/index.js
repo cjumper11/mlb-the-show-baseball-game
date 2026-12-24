@@ -1,12 +1,14 @@
 import {
   CATCH_Z, DIFFICULTY, PATH_POINTS, PITCH_TYPES, SWING_CONTACT, CPU_WINDOW, USER_LEAD, USER_SWING_START, WINDUP_RELEASE, clamp, inZone,
 } from './constants.js';
+import { createTiming } from './timing.js';
 import { createRng } from './rng.js';
 import { createTeams } from './teams.js';
 import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
 import { addFatigue, createPitch, pitchMph, pitchPosition, pitchScatter } from './pitch.js';
 import { PCI_REACH, POWER_PCI, launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
 import { choosePitch, hitterReads, planSwing, setup } from './cpu.js';
+import { hotZones } from './scout.js';
 import { createDerby, derbyBatter, derbyLevel, derbyPitch, derbySettled, scoreDerby } from './derby.js';
 import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
 import { carryBall, createPlay } from './play.js';
@@ -21,6 +23,7 @@ const PITCH_IDS = new Set(PITCH_TYPES.map((p) => p.id));
 const PITCH_NAME = Object.fromEntries(PITCH_TYPES.map((p) => [p.id, p.name]));
 
 export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode = 'game' } = {}) {
+  const timing = createTiming();
   const rng = createRng(seed);
   const base = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran, level = mode === 'derby' ? derbyLevel(base) : base;
   const teams = createTeams();
@@ -32,7 +35,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     meter: { active: false, value: 0, target: 0.8, window: level.meterWindow },
     ball: { x: 0, y: 4, z: -60, visible: false },
     pitch: null, guide: null, swing: null, actors: [], lastResult: null, winner: null,
-    landing: null, reads: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
+    landing: null, reads: null, heat: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
     derby: mode === 'derby' ? createDerby() : null,
   };
   const derby = state.derby;
@@ -120,6 +123,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     if (!batterActor || batterActor.role !== 'batter' || batterActor.leaving) sendUpBatter();
     state.userRole = state.half === 'top' ? 'bat' : 'pitch';
     state.reads = state.userRole === 'pitch' ? hitterReads(history) : null;
+    state.heat = state.userRole === 'pitch' ? hotZones(state.batter) : null;
     const control = state.pitcher.control;
     state.meter.window = level.meterWindow * (0.7 + control * 0.0045) * (1 - state.pitcher.fatigue * 0.35);
   }
@@ -195,20 +199,20 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
   }
   const pressAge = (age) => (Number.isFinite(age) ? clamp(age, -0.01, 0.05) : 0);
   let lateDone = false;
-  let timingShift = 0; // the player's own steady delay, learned by the view
   /** A press after the catch changes nothing, but it is still answered with a swing and a time. */
   function lateSwing(kind) {
     const s = state;
     if (s.phase !== 'result' || !s.pitch || s.swing || !caughtBall || lateDone || s.phaseT > LATE_ANSWER) return false;
     lateDone = true;
     if (!batterActor.leaving && batterActor.role === 'batter') setAction(batterActor, 'swing', true);
-    emit({ type: 'lateSwing', kind, timing: 'late', timingMs: Math.round((s.pitch.t + s.phaseT + USER_LEAD - s.pitch.duration) * 1000) });
+    emit({ type: 'lateSwing', kind, timing: 'late', timingMs: Math.round((s.pitch.t + s.phaseT + USER_LEAD - timing.offset - s.pitch.duration) * 1000) });
     return true;
   }
   /** age: seconds between the last simulated moment and the real press. */
   function startSwing(kind, age = 0) {
     const { pitch, pci } = state, user = state.userRole === 'bat', from = user ? USER_SWING_START : 0;
-    const err = pitch.t + age + (user ? USER_LEAD + timingShift : SWING_CONTACT) - pitch.duration;
+    const err = pitch.t + age + (user ? USER_LEAD - timing.offset : SWING_CONTACT) - pitch.duration;
+    if (user) timing.learn(err);
     const dx = user ? pitch.plateX - pci.x : cpuSwing.dx, dy = user ? pitch.plateY - pci.y : cpuSwing.dy;
     // Aim is locked at the press. aimX/aimY is where the barrel goes: onto the ball whenever the circle reaches it.
     const reach = pci.r * (kind === 'power' ? POWER_PCI : 1) * PCI_REACH;
@@ -437,7 +441,6 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
         startSwing(derby || kind === 'power' ? 'power' : 'normal', pressAge(age));
         return true; // nobody bunts in a derby
       },
-      setTimingShift(seconds) { timingShift = Number.isFinite(seconds) ? clamp(seconds, -0.03, 0.03) : 0; },
       selectPitch(id) { if (PITCH_IDS.has(id) && !state.meter.active) state.pitchSel.type = id; },
       setAim(x, y) {
         if (!Number.isFinite(x) || !Number.isFinite(y) || state.meter.active) return; // the target locks once the meter runs
@@ -451,6 +454,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
         if ((state.phase === 'result' || state.phase === 'halfBreak') && state.phaseT > 0.3) resultTime = Math.min(resultTime, state.phaseT);
       },
     },
+    timing,
     /** Test hooks; not part of the view contract. */
     debug: { get play() { return play; }, get fielders() { return fielders; }, runnerActors },
   };
