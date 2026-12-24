@@ -75,15 +75,19 @@ const delivery = new Clip([
   [1.75, pose({ p: [0.2, 2.65, -4.6], hy: 0, cy: -0.1, lf: 0.55, np: -0.15, rh: [0.75, 2.4, -5.5], lh: [-0.5, 2.7, -5.6], fl: [-0.75, 0, -5.0], rf: [1.05, 0, -4.7], eo: 0.6 }, setPos)],
 ]);
 
-// ---- swing, contact at 0.15 (barrel is corrected onto the ball by aimSwing)
+// Weight back, hands back, front foot off the ground: the batter gathers as the pitch comes in. Then the foot goes down with the hands still back.
+const load = pose({ p: [0.42, 2.7, 0.06], hy: 0.22, cy: 0.42, ls: 0.05, lh: [0.98, 4.45, -0.52], fl: [-0.62, 0.78, -0.16], lft: 0.22, ba: 2.65, be: 1.12 }, stance);
+const plant = pose({ p: [0.24, 2.66, 0.04], hy: -0.22, cy: 0.38, ls: 0.06, lh: [1.0, 4.42, -0.5], fl: [-1.6, 0, -0.1], rft: 0.06, ba: 2.62, be: 1.02 }, stance);
+
+// ---- swing, contact at 0.15 (barrel is corrected onto the ball by aimSwing). Hips fire first, then chest, then hands; the front leg firms up under the hit
 const swing = new Clip([
-  [0, stance],
-  [0.045, pose({ p: [0.12, 2.62, 0], hy: -0.35, cy: 0.12, lh: [0.78, 4.2, -0.75], fl: [-1.45, 0.06, -0.1], ba: 2.1, be: 0.72, rft: 0.1 }, stance)],
-  [0.1, pose({ p: [-0.12, 2.58, -0.08], hy: -0.95, cy: -0.42, lh: [0.42, 3.65, -1.15], fl: [-1.5, 0, -0.1], ba: 1.25, be: 0.12, rft: 0.35, ny: -0.75, np: 0.3 }, stance)],
-  [0.15, pose({ p: [-0.22, 2.6, -0.12], hy: -1.25, cy: -0.98, lf: 0.18, ls: 0.12, lh: [-0.1, 3.2, -1.2], fl: [-1.5, 0, -0.1], ba: 0, be: -0.25, rft: 0.5, ny: -0.4, np: 0.45 }, stance)],
-  [0.21, pose({ p: [-0.25, 2.66, -0.12], hy: -1.42, cy: -1.5, lf: 0.05, ls: 0.12, lh: [-1.05, 3.7, -1.3], fl: [-1.5, 0, -0.1], ba: -1.5, be: 0.12, rft: 0.6, ny: -0.8, np: 0.2 }, stance)],
-  [0.33, pose({ p: [-0.25, 2.75, -0.1], hy: -1.5, cy: -2.0, lf: -0.06, ls: 0.12, lh: [-1.35, 4.7, -0.1], fl: [-1.5, 0, -0.1], ba: -3.3, be: 0.35, rft: 0.65, ny: -1.2, np: 0 }, stance)],
-  [0.6, pose({ p: [-0.22, 2.8, -0.08], hy: -1.45, cy: -1.95, lf: -0.04, ls: 0.1, lh: [-1.25, 4.85, 0.15], fl: [-1.5, 0, -0.1], ba: -3.7, be: 0.1, rft: 0.6, ny: -1.25, np: 0 }, stance)],
+  [0, plant],
+  [0.045, pose({ p: [0.12, 2.68, 0], hy: -0.75, cy: 0.12, ls: 0.08, lh: [0.94, 3.96, -1.02], ba: 2.25, be: 0.66, rft: 0.2, ny: -1.02, np: 0.12 }, plant)],
+  [0.1, pose({ p: [-0.06, 2.76, -0.06], hy: -1.18, cy: -0.46, lf: 0.2, ls: 0.13, lh: [0.38, 3.66, -1.25], ba: 1.32, be: 0.08, rft: 0.42, ny: -0.72, np: 0.32 }, plant)],
+  [0.15, pose({ p: [-0.16, 2.9, -0.1], hy: -1.38, cy: -1.0, lf: 0.16, ls: 0.17, lh: [-0.1, 3.2, -1.2], ba: 0, be: -0.25, rft: 0.56, ny: -0.42, np: 0.46 }, plant)],
+  [0.21, pose({ p: [-0.21, 2.97, -0.1], hy: -1.5, cy: -1.52, lf: 0.04, ls: 0.15, lh: [-1.02, 3.72, -1.25], ba: -1.5, be: 0.12, rft: 0.66, rf: [1.12, 0, -0.02], ny: -0.72, np: 0.22 }, plant)],
+  [0.33, pose({ p: [-0.24, 3.01, -0.08], hy: -1.56, cy: -2.02, lf: -0.06, ls: 0.12, lh: [-1.22, 4.72, -0.12], ba: -3.3, be: 0.3, rft: 0.74, rf: [1.04, 0, -0.05], ny: -1.15, np: 0 }, plant)],
+  [0.6, pose({ p: [-0.24, 3.03, -0.06], hy: -1.52, cy: -2.0, lf: -0.04, ls: 0.1, lh: [-1.02, 4.95, 0.22], ba: -3.95, be: -0.3, rft: 0.74, rf: [1.0, 0, -0.05], ny: -1.25, np: 0 }, plant)],
 ]);
 
 // ---- throw, ball leaves the hand at 0.3
@@ -137,9 +141,8 @@ export function actionPose(out, role, action, t, clock, seed) {
   }
 }
 
-// Weight back, hands back, front foot off the ground: the batter gathers as the pitch comes in.
-const load = pose({ p: [0.4, 2.58, 0.06], hy: 0.12, cy: 0.42, lh: [0.98, 4.5, -0.5], fl: [-1.05, 0.42, -0.05], lft: 0.15, ba: 2.75, be: 1.1 }, stance);
-export function loadPose(out, k) { for (let j = 0; j < N; j++) out[j] += (load[j] - out[j]) * k; }
+/** k: how far into the pitch he is gathered. down: 0 = front foot in the air, 1 = stride landed and ready to fire. */
+export function loadPose(out, k, down) { for (let j = 0; j < N; j++) out[j] += (load[j] + (plant[j] - load[j]) * down - out[j]) * k; }
 
 /** Body language of the swing. err in seconds (negative = early); jam 0..1 = how badly the bat was stung. */
 export function swingMood(out, t, err, jam) {
@@ -190,7 +193,7 @@ export function runLayer(out, phase, speed, w, upper) {
   const a = clamp(speed * 0.05, 0.3, 0.95);
   set(4, s * 0.3); set(7, 0); set(8, 0);
   // arms counter the legs
-  set(9, 0.8 - Math.max(0, -s) * 0.35 * a); set(10, 3.85 - s * 0.62 * a); set(11, -0.5 + s * 1.1 * a);
-  set(12, -0.8 + Math.max(0, s) * 0.35 * a); set(13, 3.85 + s * 0.62 * a); set(14, -0.5 - s * 1.1 * a);
-  set(25, 0.35);
+  set(9, 0.7 - Math.max(0, -s) * 0.4 * a); set(10, 3.85 - s * 0.62 * a); set(11, -0.5 + s * 1.1 * a);
+  set(12, -0.7 + Math.max(0, s) * 0.4 * a); set(13, 3.85 + s * 0.62 * a); set(14, -0.5 - s * 1.1 * a);
+  set(25, 0.12);
 }

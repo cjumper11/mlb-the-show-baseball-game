@@ -127,8 +127,8 @@ export function createPlayers(scene) {
         }
 
         // the batter gathers himself while the pitch is on its way
-        r.load = damp(r.load, role === 'batter' && state.phase === 'pitch' && a.action !== 'swing' && ball.visible && ball.z < 0 ? 1 : 0, 8, dt);
-        if (r.load > 0.01 && a.action !== 'swing' && a.action !== 'run') loadPose(w, r.load);
+        r.load = damp(r.load, role === 'batter' && a.action !== 'swing' && ((state.phase === 'windup' && state.phaseT > 0.62) || (state.phase === 'pitch' && ball.visible && ball.z < 0)) ? 1 : 0, state.phase === 'windup' ? 5.5 : 8, dt); // he starts back as the pitcher comes forward
+        if (r.load > 0.01 && a.action !== 'swing' && a.action !== 'run') loadPose(w, r.load, state.phase === 'pitch' ? smooth(-52, -27, ball.z) : 0); // the stride lands by where the ball can be seen to be
 
         // gloves follow a ball that is close enough to play
         let wantTrack = 0;
@@ -165,8 +165,9 @@ export function createPlayers(scene) {
         }
         // ball in possession: moving with a defender at chest height
         if ((state.phase === 'inPlay' || state.phase === 'result') && ball.visible && fade > 0.1 && (kind === 'field' || kind === 'catcher')) {
-          const near = Math.abs(ball.x - x) + Math.abs(ball.z - z) < 2.6 && ball.y > 0.8 && ball.y < 7;
-          if (near && Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16) {
+          const own = a.action === 'throw' && t < 0.29; // wound up to throw, so the ball is his until the release
+          const near = Math.abs(ball.x - x) + Math.abs(ball.z - z) < (own ? 4 : 2.6) && ball.y > (own ? 0 : 0.8) && ball.y < 7;
+          if (near && (own || Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16)) {
             const q = a.action === 'throw' && t > 0.07 ? r.fig.hand : r.fig.glove;
             held.on = true; held.x = q[0]; held.y = q[1]; held.z = q[2];
           }

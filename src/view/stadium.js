@@ -201,7 +201,8 @@ export function createStadium(renderer, scene, { fenceDistance, FENCE_HEIGHT = 1
   scene.add(sky);
   const city = new THREE.Mesh(new THREE.CylinderGeometry(980, 980, 230, 72, 1, true),
     new THREE.MeshBasicMaterial({ map: skyline(), transparent: true, side: THREE.BackSide, depthWrite: false }));
-  city.position.set(0, 100, 0); city.renderOrder = -9;
+  city.position.set(0, 138, 0); // high enough to be seen over the stands
+  city.renderOrder = -9;
   scene.add(city);
 
   let crowd = null, share = 1;

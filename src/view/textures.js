@@ -20,21 +20,24 @@ export const softDot = (color = '255,255,255') => canvasTexture(64, 64, (g) => {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
 });
 
-/** Distant city: three layers fading into haze, with lit windows. */
+/** Distant city: three layers fading into the glow of the streets, with lit windows, crowns and beacons. */
 export const skyline = () => canvasTexture(4096, 512, (g, w, h) => {
   const rnd = scenery(77);
   g.clearRect(0, 0, w, h);
+  const glow = g.createLinearGradient(0, h * 0.35, 0, h); glow.addColorStop(0, 'rgba(60,74,110,0)'); glow.addColorStop(1, 'rgba(96,96,122,.42)'); g.fillStyle = glow; g.fillRect(0, 0, w, h);
   for (let layer = 0; layer < 3; layer++) {
     let x = -20;
     while (x < w) {
-      const mid = Math.max(0, 1 - Math.abs(x / w - 0.62) * 3.2), bw = (22 + rnd() * 50) * (1 + layer * 0.35), bh = 40 + rnd() * 60 * (1 + layer * 0.3) + mid * 260 * rnd() * (layer === 2 ? 0.45 : 1);
-      const top = h - bh, c = [[27, 37, 60], [18, 26, 44], [10, 16, 29]][layer], q = g.createLinearGradient(0, top, 0, h);
-      q.addColorStop(0, `rgb(${c})`); q.addColorStop(1, `rgb(${c.map((v) => v + 14)})`); g.fillStyle = q; g.fillRect(x, top, bw, bh);
-      if (rnd() < 0.3) g.fillRect(x + bw * 0.25, top - 12 - rnd() * 14, bw * 0.5, 30);
-      if (bh > 170) { g.fillRect(x + bw / 2 - 1, top - 34, 2, 36); g.fillStyle = 'rgba(255,70,60,.8)'; g.fillRect(x + bw / 2 - 1.5, top - 36, 3, 3); }
-      const warm = rnd() < 0.7, lit = 0.08 + rnd() * 0.24, sx = 5 + Math.floor(rnd() * 3), floor = rnd() < 0.25;
-      for (let y = top + 6; y < h - 4; y += 6) { const all = floor && rnd() < 0.12; for (let k = x + 4; k < x + bw - 4; k += sx) if (all || rnd() < lit) { g.fillStyle = `rgba(${warm ? '255,206,146' : '176,206,240'},${0.1 + rnd() * 0.42})`; g.fillRect(k, y, 2.4, 2.8); } }
-      x += bw + (rnd() < 0.35 ? rnd() * 30 : 0);
+      const near = Math.min(...[0.17, 0.44, 0.7, 0.93].map((c) => Math.abs(x / w - c))), mid = Math.max(0, 1 - near * 13), bw = (20 + rnd() * 40) * (1 + layer * 0.3); // four clusters of towers
+      const bh = 70 + rnd() * 80 + mid * 250 * rnd() ** 0.7 * [1, 0.8, 0.45][layer], top = h - bh, c = [[38, 48, 74], [25, 34, 55], [13, 20, 35]][layer], q = g.createLinearGradient(0, top, 0, h);
+      q.addColorStop(0, `rgb(${c})`); q.addColorStop(1, `rgb(${c.map((v) => v + 26 - layer * 6)})`); g.fillStyle = q; g.fillRect(x, top, bw, bh);
+      const crown = rnd(); // setbacks, spires, plant rooms
+      if (crown < 0.3) { g.fillRect(x + bw * 0.2, top - 16, bw * 0.6, 20); g.fillRect(x + bw * 0.34, top - 28, bw * 0.32, 16); } else if (crown < 0.45) { g.beginPath(); g.moveTo(x, top + 1); g.lineTo(x + bw / 2, top - bw * 0.7); g.lineTo(x + bw, top + 1); g.fill(); } else if (crown < 0.6) g.fillRect(x + bw * 0.15, top - 7, bw * 0.3, 9);
+      g.fillStyle = 'rgba(150,170,210,.10)'; g.fillRect(x, top, 1.5, bh); // edge catching the glow
+      if (bh > 230) { const t = top - (crown < 0.3 ? 28 : 0); g.fillStyle = `rgb(${c})`; g.fillRect(x + bw / 2 - 1, t - 34, 2, 36); g.fillStyle = 'rgba(255,80,66,.9)'; g.fillRect(x + bw / 2 - 1.5, t - 36, 3, 3); }
+      const warm = rnd() < 0.7, lit = 0.12 + rnd() * 0.3, sx = 5 + Math.floor(rnd() * 3), bands = rnd() < 0.3, k0 = [0.5, 0.75, 1][layer];
+      for (let y = top + 6; y < h - 4; y += 6) { const all = bands && rnd() < 0.16; for (let k = x + 4; k < x + bw - 4; k += sx) if (all || rnd() < lit) { g.fillStyle = `rgba(${warm ? '255,208,150' : '184,212,242'},${(0.16 + rnd() * 0.55) * k0})`; g.fillRect(k, y, 2.4, 2.8); } }
+      x += bw + (rnd() < 0.35 ? rnd() * 24 : 0);
     }
   }
 });

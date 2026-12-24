@@ -77,7 +77,7 @@ export function createBall(scene, fenceDistance) {
     L.active = t > 0.35; L.t = t;
     if (fresh) { L.x = x; L.z = z; } else { L.x += (x - L.x) * 0.5; L.z += (z - L.z) * 0.5; }
   }
-  const acc = { x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0 };
+  const size = [0.13, 0], acc = { x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0 };
 
   return Object.assign(out, {
     reset() { holdK = 0; this.heat(0); had = false; clearTrail(); hv = 0; grounded = true; L.active = false; },
@@ -102,8 +102,9 @@ export function createBall(scene, fenceDistance) {
       const p = ball.position;
       p.set(lerp(p.x, hp.x, holdK), lerp(p.y, hp.y, holdK), lerp(p.z, hp.z, holdK));
       rim.position.copy(p); halo.position.copy(p);
-      const k = 1 - holdK * 0.35; ball.scale.multiplyScalar(k); rim.scale.multiplyScalar(k); halo.scale.multiplyScalar(1 - holdK * 0.5);
-      if (holdK > 0.4) trail.visible = false;
+      const k = lerp(1, (0.125 + size[1] * 0.0009) / size[0], holdK); // in the hand it is life-size
+      ball.scale.multiplyScalar(k); rim.scale.multiplyScalar(k); halo.scale.multiplyScalar(1 - holdK * 0.5);
+      if (holdK > 0.4) { trail.visible = false; if (hot) this.heat(0); } // the glow of a well-hit ball ends in the glove
     },
     /** 0 = normal pitch trail, 1 = blazing, for squared-up contact */
     heat(k) { hot = k; trail.material.uniforms.o.value = 0.4 + 0.5 * k; trail.material.uniforms.c.value.setRGB(0.86 + 0.14 * k, 0.93 - 0.15 * k, 1 - 0.7 * k); },
@@ -122,8 +123,8 @@ export function createBall(scene, fenceDistance) {
       if (vis) {
         // Gently enlarged with distance so it never falls below a few pixels.
         const d = camera.position.distanceTo(ball.position.set(x, y, z));
-        const r = 0.13 + d * 0.0021 + Math.max(0, d - 70) * 0.0018;
-        ball.scale.setScalar(r); rim.position.copy(ball.position); rim.scale.setScalar(r * 1.13);
+        const r = state.solid ? 0.122 + d * 0.0011 : 0.13 + d * 0.0021 + Math.max(0, d - 70) * 0.0018; size[0] = r; size[1] = d; // solid: a replay, where it can be nearer life-size
+        ball.scale.setScalar(r); rim.position.copy(ball.position); rim.scale.setScalar(r * (state.solid ? 1.04 : 1.13));
         halo.position.copy(ball.position); halo.scale.setScalar(r * 7);
         ball.rotation.x = -t * 24; ball.rotation.z = 0.5;
         const g = moundHeight(x, z), hgt = Math.max(0, y - g);
