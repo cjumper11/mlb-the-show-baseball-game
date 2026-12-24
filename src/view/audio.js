@@ -16,7 +16,7 @@ export function createAudio() {
   let ctx = null, master, bedGain, roarGain, roarFilter, organBus, noise, brown, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
 
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume()?.catch?.(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try { ctx = new AC(); } catch { return; }

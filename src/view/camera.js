@@ -3,7 +3,16 @@ import * as THREE from 'three';
 import { Spring, clamp, lerp } from './util.js';
 import { parkHalfWidth } from './stadium.js';
 
-const HOME = { x: 0, y: 4.9, z: 10.6, lx: 0, ly: 2.78, lz: 0, fov: 35 };
+const WIDE = { x: 0, y: 4.9, z: 10.6, lx: 0, ly: 2.78, lz: 0, fov: 35 };
+const HOME = { ...WIDE };
+/** An upright phone sees too little either side of the plate, so step back and lean towards the hitter. side: -1 = hitter on the left. */
+function frameHome(aspect, side) {
+  Object.assign(HOME, WIDE);
+  if (aspect >= 1.15) return;
+  const z = 13.4, half = 2.75; // feet of plate plane visible either side of centre
+  HOME.z = z; HOME.y = 5.3; HOME.x = HOME.lx = side * 0.55; HOME.ly = 2.05;
+  HOME.fov = Math.min(56, (Math.atan(half / aspect / z) * 360) / Math.PI);
+}
 const MENU = { x: 0, y: 46, z: 74, lx: 0, ly: 12, lz: -170, fov: 46 };
 
 export function createCamera(reduced) {
@@ -23,14 +32,21 @@ export function createCamera(reduced) {
     if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
   }
-  aimCam.position.set(HOME.x, HOME.y, HOME.z); aimCam.lookAt(HOME.lx, HOME.ly, HOME.lz); aimCam.updateMatrixWorld();
+  let side = 1;
+  function setHome() {
+    frameHome(aimCam.aspect, side);
+    aimCam.fov = HOME.fov; aimCam.updateProjectionMatrix();
+    aimCam.position.set(HOME.x, HOME.y, HOME.z); aimCam.lookAt(HOME.lx, HOME.ly, HOME.lz); aimCam.updateMatrixWorld();
+    if (mode === 'home') { setGoal(HOME); settled = false; }
+  }
+  setHome();
   setGoal(MENU); snap(); apply();
 
   return {
     camera,
     get mode() { return mode; },
     get atPlate() { return mode === 'home' && Math.abs(S.z.x - HOME.z) < 2.5 && Math.abs(S.y.x - HOME.y) < 2; },
-    resize(aspect) { camera.aspect = aimCam.aspect = aspect; camera.updateProjectionMatrix(); aimCam.updateProjectionMatrix(); },
+    resize(aspect) { camera.aspect = aimCam.aspect = aspect; camera.updateProjectionMatrix(); setHome(); },
     menu() { mode = 'menu'; setGoal(MENU); snap(); apply(); },
     home(cut) { mode = 'home'; setGoal(HOME); if (cut) { snap(); apply(); } settled = false; },
     /** Follow the hitter around the bases after a home run, from inside the diamond. */
@@ -52,7 +68,8 @@ export function createCamera(reduced) {
         menuT += reduced ? 0 : dt;
         goal.x = Math.sin(menuT * 0.07) * 34; goal.y = MENU.y + Math.sin(menuT * 0.05) * 5; goal.lx = -goal.x * 0.5; w = 2;
       } else {
-        const phase = state.phase;
+        const phase = state.phase, at = state.batter?.hand === 'R' ? -1 : 1;
+        if (at !== side && phase !== 'pitch' && phase !== 'inPlay') { side = at; setHome(); }
         if (phase === 'inPlay') {
           if (mode !== 'play') { mode = 'play'; playT = 0; back0 = false; bv.set(0, 0, 0); bp.set(ball.x, ball.y, ball.z); }
           playT += dt;
@@ -76,14 +93,14 @@ export function createCamera(reduced) {
             goal.z = Math.min(ball.z + lead + 50 + depth * 0.07 + high * (homer ? 0.8 : 0.66), 42);
             goal.z = Math.max(goal.z, homer ? -150 : -270); // never through the wall
             const side = parkHalfWidth(goal.z) - 16; goal.x = clamp(goal.x, -side, side); // stay out of the seats
-            goal.lx = fx; goal.ly = 1 + high * 0.62 + clamp(bv.y, 0, 80) * 0.05; goal.lz = Math.min(fz - 4, goal.z - 30); goal.fov = 46;
+            goal.lx = fx; goal.ly = 1 + high * 0.62 + clamp(bv.y, 0, 80) * 0.05; goal.lz = Math.min(fz - 4, goal.z - 30); goal.fov = camera.aspect < 1 ? 64 : 46;
           }
           settled = false;
         } else if (mode === 'trot' && phase === 'result') {
           w = 7;
           if (hitter) {
             const dx = -hitter.x, dz = -70 - hitter.z, d = Math.hypot(dx, dz) || 1;
-            goal.x = hitter.x + (dx / d) * 21; goal.y = 5.4; goal.z = hitter.z + (dz / d) * 21; goal.lx = hitter.x; goal.ly = 3.7; goal.lz = hitter.z; goal.fov = 34;
+            goal.x = hitter.x + (dx / d) * 21; goal.y = 5.4; goal.z = hitter.z + (dz / d) * 21; goal.lx = hitter.x; goal.ly = 3.7; goal.lz = hitter.z; goal.fov = camera.aspect < 1 ? 58 : 34;
             if (fresh) { fresh = false; snap(); }
           }
         } else if (phase === 'result' || phase === 'halfBreak' || phase === 'gameOver') {

@@ -15,6 +15,7 @@ import { createHud } from './hud.js';
 import { createPanels } from './panels.js';
 import { createInput } from './input.js';
 import { createQuality } from './quality.js';
+import { TOUCH_CSS, createTouch } from './touch.js';
 
 const STEP = 1 / 120, CUT = 0.16;
 const DEFAULT_PITCHES = [['fastball', 'Fastball'], ['curveball', 'Curveball'], ['slider', 'Slider'], ['changeup', 'Changeup']].map(([id, name], i) => ({ id, name, key: String(i + 1) }));
@@ -26,7 +27,7 @@ export function createView(container, { constants }) {
   const nameOf = (id) => pitchTypes.find((p) => p.id === id)?.name ?? '';
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.head.appendChild(document.createElement('style')).textContent = CSS;
+  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS;
   const canvas = el('<canvas class="nd-canvas" aria-label="Baseball field"></canvas>', container);
   const veil = el('<div class="nd-veil"></div>', container);
   const ui = el('<div class="nd"></div>', container);
@@ -71,14 +72,17 @@ export function createView(container, { constants }) {
   hud.setMuted(audio.muted);
   const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
   const input = createInput(canvas, {
-    camera: cam, audio, pitchTypes, onMute: mute, onSkip: skip, onMeter: () => { queued = true; },
+    camera: cam, audio, pitchTypes, onTouch: () => touch.enable(), onMute: mute, onSkip: skip, onMeter: () => { queued = true; },
     onPause: () => { if (game && game.state.phase !== 'gameOver') view.onPause?.(); },
   });
 
+  const touch = createTouch(ui, { onPress: (kind) => input.press(kind), onEnable: () => { hud.setTouch(); panels.setTouch(); } });
+  if (window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) touch.enable();
   function resize() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
     cam.resize(w / h); quality.resize(w, h); fx.resize(h * quality.ratio);
     ui.style.fontSize = `${clamp(Math.min(w / 1280, h / 720) * 14, 11, 26).toFixed(2)}px`;
+    cls(ui, 'tall', w / h < 0.8); cls(ui, 'flat', w > h && h < 520);
     input.refresh();
   }
   quality.init();
@@ -106,7 +110,7 @@ export function createView(container, { constants }) {
     menuCb = cb ?? menuCb;
     resetVisuals();
     game = null; playing = false; veil.style.opacity = veilShown = 0; input.attach(null); input.setEnabled(false);
-    hud.root.hidden = true; cls(canvas, 'bat', false); cls(canvas, 'aim', false);
+    touch.update(null, false); hud.root.hidden = true; cls(canvas, 'bat', false); cls(canvas, 'aim', false);
     cam.menu(); audio.bed(0.22); stadium.drawBoard(null);
     panels.title(menuCb);
   }
@@ -137,7 +141,7 @@ export function createView(container, { constants }) {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       switch (e.type) {
-        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); zone.clearCall(); break;
+        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
         case 'swing': audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
         case 'whiff': if (userBats) audio.miss(); break;
         case 'contact':
@@ -249,6 +253,7 @@ export function createView(container, { constants }) {
       hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
 
       const nowPlaying = !paused && !panels.blocking && s.phase !== 'gameOver';
+      touch.update(s, nowPlaying);
       if (nowPlaying !== playing) { playing = nowPlaying; input.setEnabled(playing); }
       const live = playing && (s.phase === 'prePitch' || s.phase === 'windup' || s.phase === 'pitch');
       cls(canvas, 'bat', live && s.userRole === 'bat'); cls(canvas, 'aim', live && s.userRole === 'pitch');

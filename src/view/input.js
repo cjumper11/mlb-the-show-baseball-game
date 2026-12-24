@@ -1,10 +1,28 @@
 // Mouse and keyboard to game.input. Only the canvas receives aiming and swing clicks, so the HUD can never swing the bat.
-export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, onMeter, pitchTypes }) {
+export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, onMeter, onTouch, pitchTypes }) {
   let game = null, enabled = false, nx = 0, ny = 0, moved = false;
   const p = { x: 0, y: 0 };
+  // A finger drags the aim from wherever it lands, so it never covers the spot being aimed at.
+  const finger = { id: null, x: 0, y: 0 }, spot = { bat: { x: 0, y: 2.5 }, pitch: { x: 0, y: 2.5 } }, a = { x: 0, y: 0 }, b = { x: 0, y: 0 };
+  let touching = false;
+  const TOUCH_GAIN = 1.2;
+  function sendSpot() {
+    if (!game || !enabled) return;
+    if (game.state.userRole === 'bat') game.input.setPci(spot.bat.x, spot.bat.y); else game.input.setAim(spot.pitch.x, spot.pitch.y);
+  }
+  function dragTo(x, y) {
+    const r = canvas.getBoundingClientRect(), ndc = (cx, cy, o) => camera.toPlate(((cx - r.left) / r.width) * 2 - 1, 1 - ((cy - r.top) / r.height) * 2, o);
+    ndc(finger.x, finger.y, a); ndc(x, y, b);
+    finger.x = x; finger.y = y;
+    if (!game || !enabled) return;
+    const s = spot[game.state.userRole === 'bat' ? 'bat' : 'pitch'];
+    s.x = Math.max(-1.7, Math.min(1.7, s.x + (b.x - a.x) * TOUCH_GAIN)); s.y = Math.max(0.6, Math.min(4.5, s.y + (b.y - a.y) * TOUCH_GAIN));
+    sendSpot();
+  }
   const keyToPitch = new Map(pitchTypes.map((t, i) => [String(t.key ?? i + 1), t.id]));
 
   function aim() {
+    if (touching) { sendSpot(); return; }
     if (!game || !enabled || !moved) return;
     camera.toPlate(nx, ny, p);
     if (game.state.userRole === 'bat') game.input.setPci(p.x, p.y); else game.input.setAim(p.x, p.y);
@@ -22,11 +40,21 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
   const live = () => game && enabled;
 
   const onMove = (e) => {
+    if (e.pointerType === 'touch') { if (e.pointerId === finger.id) dragTo(e.clientX, e.clientY); return; }
+    touching = false;
     const list = e.getCoalescedEvents?.(); // use the newest sample the browser has
     point(list && list.length ? list[list.length - 1] : e);
   };
   const onDown = (e) => {
     audio.unlock();
+    if (e.pointerType === 'touch') {
+      touching = true; onTouch?.();
+      if (!live()) return;
+      const ph = game.state.phase;
+      if (ph === 'result' || ph === 'halfBreak') { if (game.state.phaseT > 0.4) onSkip(); }
+      if (finger.id === null) { finger.id = e.pointerId; finger.x = e.clientX; finger.y = e.clientY; }
+      return;
+    }
     if (!live()) return;
     point(e);
     if (e.button === 0) act('normal'); else if (e.button === 2) act('power');
@@ -49,12 +77,18 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
   window.addEventListener('pointermove', onMove, { passive: true });
   canvas.addEventListener('pointerdown', onDown);
   window.addEventListener('pointerdown', unlock, { capture: true });
+  const lift = (e) => { if (e.pointerId === finger.id) finger.id = null; };
+  window.addEventListener('pointerup', lift); window.addEventListener('pointercancel', lift);
+  // iOS lets sound start only when a finger lifts, and suspends it again after a call or a locked screen
+  for (const t of ['pointerup', 'touchend', 'click']) window.addEventListener(t, unlock, { capture: true });
   window.addEventListener('keydown', onKey);
   canvas.parentElement.addEventListener('contextmenu', noMenu);
 
   return {
-    attach(g) { game = g; },
+    attach(g) { game = g; for (const k in spot) { spot[k].x = 0; spot[k].y = 2.5; } },
     setEnabled(v) { enabled = v; if (v) aim(); },
+    /** From the on-screen buttons. */
+    press(kind) { audio.unlock(); touching = true; if (live()) { sendSpot(); act(kind); } },
     /** Re-send the pointer when roles change or a new pitch is set up. */
     refresh: aim,
   };

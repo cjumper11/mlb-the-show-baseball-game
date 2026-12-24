@@ -63,7 +63,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
   const ct = $(call, '.t'), cd = $(call, '.d');
   const skip = el('<div class="nd-skip nd-panel" hidden>Click or Enter to continue</div>', hud);
 
-  let now = 0, readOff = 0, timeOff = 0, callOff = 0, seenBat = +storage.get('hintBat', 0), seenPit = +storage.get('hintPit', 0), inningKey = 0, hintKind = '';
+  let now = 0, readOff = 0, timeOff = 0, callOff = 0, seenBat = +storage.get('hintBat', 0), seenPit = +storage.get('hintPit', 0), inningKey = 0, hintKind = '', touch = false;
 
   function player(c, p, team, away) {
     if (!p) return;
@@ -80,6 +80,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
 
   return {
     root: hud,
+    setTouch() { touch = true; },
     setMuted(m) { muteBtn.innerHTML = m ? ICON.off : ICON.on; muteBtn.setAttribute('aria-label', m ? 'Unmute sound' : 'Mute sound'); },
     reset() { B.who = P.who = null; inningKey = 0; readOff = timeOff = callOff = 0; cls(read, 'on', false); cls(call, 'on', false); },
     pitchRead(mph, name) { show(rp, true); show(rh, false); text($(rp, '.big span'), String(Math.round(mph))); text($(rp, '.sub'), name ?? ''); readOff = now + 3.2; },
@@ -143,7 +144,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
         const m = s.meter;
         if (win._l !== m.target || win._w !== m.window) { win._l = m.target; win._w = m.window; win.style.left = `${(m.target - m.window) * 100}%`; win.style.width = `${m.window * 200}%`; tgt.style.left = `${m.target * 100}%`; }
         slide(pin, meterValue); scaleX(fill, meterValue);
-        text(cap, m.active ? 'Click in the band' : !pre ? 'Delivered' : queued ? 'Getting set' : 'Click or Space to start');
+        text(cap, m.active ? (touch ? 'Press Stop in the band' : 'Click in the band') : !pre ? 'Delivered' : queued ? 'Getting set' : touch ? 'Aim, then press Throw' : 'Click or Space to start');
       }
       const wantTime = now < timeOff; show(time, wantTime);
       const teach = !wantTime && ((user === 'bat' && live && seenBat < 8) || (user === 'pitch' && pre && seenPit < 2));

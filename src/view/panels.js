@@ -6,6 +6,9 @@ import { storage } from './util.js';
 const HOW = `<div class="nd-how"><div><h3>At the plate</h3><p>Move the mouse to put the gold circle where the ball will cross. On Rookie a white cross marks the spot: swing as the ring closes on it.</p><p><kbd>Left click</kbd> or <kbd>Space</kbd> swings. <kbd>Right click</kbd> or <kbd>Shift</kbd> swings for power with a smaller circle, shown by the dashed ring.</p><p>Your aim locks when you click. Swing just before the ball reaches the plate: too early or too late means weak contact or a miss. Let bad pitches go by.</p></div>
 <div><h3>On the mound</h3><p>Choose a pitch with <kbd>1</kbd> to <kbd>4</kbd> and aim with the mouse.</p><p>Click once to start the meter and again to stop it in the striped band. Missing the band costs accuracy.</p><p>Watch the energy bar: a tired arm loses speed and control.</p></div></div>
 <p class="sub"><b>Esc</b> or <b>P</b> pauses, <b>M</b> mutes, <b>Enter</b> skips a wait. Fielding and running are automatic.</p>`;
+const HOW_TOUCH = `<div class="nd-how"><div><h3>At the plate</h3><p>Drag a thumb anywhere to move the gold circle to where the ball will cross. On Rookie a white cross marks the spot.</p><p>Press <kbd>Swing</kbd> just before the ball reaches the plate, as the ring closes. <kbd>Power</kbd> hits harder with a smaller circle, shown by the dashed ring.</p><p>Too early or too late means weak contact or a miss. Let bad pitches go by.</p></div>
+<div><h3>On the mound</h3><p>Pick a pitch and drag to aim it.</p><p>Press <kbd>Throw</kbd> to start the meter and <kbd>Stop</kbd> in the striped band. Missing the band costs accuracy.</p><p>Watch the energy bar: a tired arm loses speed and control.</p></div></div>
+<p class="sub">Fielding and running are automatic.</p>`;
 const QUALITY = '<span>Graphics</span><div class="nd-seg" data-k="q"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="high">High</button></div>';
 const SOUND = '<span>Sound</span><div class="nd-seg" data-k="snd"><button data-v="on">On</button><button data-v="off">Off</button></div>';
 
@@ -27,7 +30,7 @@ function boxScore(s) {
 }
 
 export function createPanels(root, { audio, onQuality, onSound, getSettings }) {
-  let onStart = null, diff = storage.get('difficulty', 'rookie'), pause = null, over = null, brk = null;
+  let onStart = null, diff = storage.get('difficulty', 'rookie'), pause = null, over = null, brk = null, touch = false;
   if (!['rookie', 'veteran', 'legend'].includes(diff)) diff = 'rookie';
   const settings = (n) => {
     const q = choice($(n, '[data-k=q]'), (v) => { audio.ui(); onQuality(v); });
@@ -38,7 +41,7 @@ export function createPanels(root, { audio, onQuality, onSound, getSettings }) {
   const title = el(`<div class="nd-title" hidden><div data-p="main"><h1>Night<span>Duel</span></h1><p class="lead">Three innings under the lights. You bat first, then take the mound.</p>
     <div class="nd-diff"><button data-v="rookie"><u></u><b>Rookie</b><span>Shows where and when to swing</span></button><button data-v="veteran"><u></u><b>Veteran</b><span>Faster, with a late hint of the spot</span></button><button data-v="legend"><u></u><b>Legend</b><span>No help, fast and sharp</span></button></div>
     <div class="nd-row"><button class="nd-btn go" data-k="play">Play ball</button><button class="nd-btn" data-k="how">How to play</button></div><div class="nd-set">${QUALITY}${SOUND}</div></div>
-    <div data-p="how" hidden class="nd-box" style="width:max-content"><h2>How to play</h2><p class="sub">Win the duel with timing and location.</p>${HOW}<button class="nd-btn go" data-k="back">Got it</button></div></div>`, root);
+    <div data-p="how" hidden class="nd-box" style="width:max-content"><h2>How to play</h2><p class="sub">Win the duel with timing and location.</p><div data-k="howtext">${HOW}</div><button class="nd-btn go" data-k="back">Got it</button></div></div>`, root);
   const main = $(title, '[data-p=main]'), how = $(title, '[data-p=how]');
   choice($(title, '.nd-diff'), (v) => { diff = v; storage.set('difficulty', v); audio.ui(); })(diff);
   $(title, '[data-k=play]').addEventListener('click', () => { audio.unlock(); audio.ui('ok'); onStart?.({ difficulty: diff }); });
@@ -48,6 +51,7 @@ export function createPanels(root, { audio, onQuality, onSound, getSettings }) {
   const drop = (n) => { n?.remove(); return null; };
 
   return {
+    setTouch() { touch = true; $(title, '[data-k=howtext]').innerHTML = HOW_TOUCH; },
     title(cb) { onStart = cb; this.closeAll(); title._sync(); show(main, true); show(how, false); show(title, true); $(title, '[data-k=play]').focus({ preventScroll: true }); },
     closeAll() { show(title, false); pause = drop(pause); over = drop(over); brk = drop(brk); },
     get blocking() { return !title.hidden || !!pause || !!over; },
@@ -55,7 +59,7 @@ export function createPanels(root, { audio, onQuality, onSound, getSettings }) {
     pause(on, cb, state) {
       pause = drop(pause);
       if (!on) return;
-      pause = el(`<div class="nd-shade"><div class="nd-box" role="dialog" aria-label="Paused"><h2>Paused</h2><p class="sub">${state ? `${state.half === 'top' ? 'Top' : 'Bottom'} of the ${ordinal(state.inning)}, ${esc(state.teams.away.abbr)} ${state.teams.away.runs}, ${esc(state.teams.home.abbr)} ${state.teams.home.runs}` : ''}</p>${HOW}<div class="nd-set">${QUALITY}${SOUND}</div><div class="nd-row"><button class="nd-btn go" data-k="resume">Resume</button><button class="nd-btn" data-k="quit">Quit to title</button></div></div></div>`, root);
+      pause = el(`<div class="nd-shade"><div class="nd-box" role="dialog" aria-label="Paused"><h2>Paused</h2><p class="sub">${state ? `${state.half === 'top' ? 'Top' : 'Bottom'} of the ${ordinal(state.inning)}, ${esc(state.teams.away.abbr)} ${state.teams.away.runs}, ${esc(state.teams.home.abbr)} ${state.teams.home.runs}` : ''}</p>${touch ? HOW_TOUCH : HOW}<div class="nd-set">${QUALITY}${SOUND}</div><div class="nd-row"><button class="nd-btn go" data-k="resume">Resume</button><button class="nd-btn" data-k="quit">Quit to title</button></div></div></div>`, root);
       settings(pause);
       $(pause, '[data-k=resume]').addEventListener('click', () => { audio.ui('ok'); cb?.onResume?.(); });
       $(pause, '[data-k=quit]').addEventListener('click', () => { audio.ui(); cb?.onQuit?.(); });

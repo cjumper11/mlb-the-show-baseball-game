@@ -396,7 +396,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
       },
       selectPitch(id) { if (PITCH_IDS.has(id) && !state.meter.active) state.pitchSel.type = id; },
       setAim(x, y) {
-        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || state.meter.active) return; // the target locks once the meter runs
         state.pitchSel.aimX = clamp(x, -1.7, 1.7); state.pitchSel.aimY = clamp(y, 0.6, 4.5);
       },
       meterPress() {
