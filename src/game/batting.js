@@ -38,7 +38,7 @@ export function resolveSwing({ err, dx, dy, radius, window, kind, batter, ballX,
   exitVelo -= outside * 14;
   // Glancing contact is mostly spoiled foul: straight back off the top, or down the lines.
   if (rng.chance(clamp((miss - 0.06) * 1.3 + (launch > 40 ? 0.4 : 0), 0, 0.92) * (quality > 0.8 ? 0 : 1))) {
-    const s = rng.chance(0.5) ? 1 : -1;
+    const s = rng.chance(clamp(0.5 + te * side * 1.3, 0.05, 0.95)) ? 1 : -1; // early hooks it foul to the pull side, late slices it the other way
     if (launch > 30 || rng.chance(0.4)) { spray = s * rng.range(120, 180); launch = rng.range(25, 65); }
     else spray = s * rng.range(50, 85);
     exitVelo = Math.min(exitVelo, 82);

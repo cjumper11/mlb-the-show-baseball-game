@@ -104,3 +104,15 @@ test('clicking as the ball arrives, or slightly after, still swings; aim locks a
   }
   assert.ok(tried >= 10);
 });
+
+test('early fouls go to the pull side and late ones the other way, for both kinds of hitter', () => {
+  for (const hand of ['R', 'L']) for (const err of [-0.05, 0.05]) {
+    const rng = createRng(21); let right = 0, n = 0;
+    for (let i = 0; i < 3000; i++) {
+      const c = resolveSwing({ err, dx: 0.1, dy: 0.05, radius: 0.6, window: 0.09, kind: 'normal', batter: { hand, contact: 65, power: 60 }, ballX: 0, ballY: 2.5, rng });
+      if (c.hit && Math.abs(c.spray) > 46) { n++; if (c.spray > 0) right++; }
+    }
+    const pull = hand === 'R' ? 1 - right / n : right / n;
+    assert.ok(n > 200 && (err < 0 ? pull > 0.8 : pull < 0.2), `${hand} ${err} ${pull.toFixed(2)} of ${n}`);
+  }
+});
