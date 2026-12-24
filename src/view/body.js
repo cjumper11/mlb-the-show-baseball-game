@@ -142,8 +142,8 @@ const PARTS = {
     return T(d - jerseyFold(x, y, z) * Math.min(1, Math.max(0, (y - 3.36) * 5)) + 0.05 * bump(y, 3.34, 0.12), 3.32 - y, arm - 0.84 + 0.03 * Math.sin(z * 9), y < 4.8 ? -1 : 0.222 - Math.hypot(x, (z - 0.005) * 0.92)); // open neck, cuffs
   } },
   pants: { region: R.pants, sharp: 11, cell: [0.045, 0.08, 0.17], prims: pants, clip: (x, y, z, d) => T(d - pantsFold(x, y, z) * Math.min(1, Math.max(0, (3.2 - y) * 5)) + 0.03 * bump(y, 3.36, 0.14), y - 3.36, A[1] + 0.1 - y - (z > 0 ? 0.05 : 0)) },
-  belt: { region: R.belt, sharp: 11, cell: [0.036, 0.07, 0.12], prims: [cap('pelvis', [0, 3.1, 0], [0, 3.5, 0], 0.585, 0.585, { sq: [1, 1, 0.77] })], clip: (x, y, z, d) => Tf(d, 3.262 - y, y - 3.415) },
-  collar: { region: R.cuff, sharp: 9, cell: [0.028, 0.06, 0], prims: [cap('chest', [0, 4.9, 0.005], [0, 5.3, 0.005], 0.262, 0.25, { sq: [1, 1, 1.08] })], clip: (x, y, z, d) => Tf(d, 4.9 - y, y - 5.17 - z * 0.42, 0.2 - Math.hypot(x, (z - 0.005) * 0.92)) },
+  belt: { region: R.belt, sharp: 11, cell: [0.036, 0.046, 0.12], prims: [cap('pelvis', [0, 3.1, 0], [0, 3.5, 0], 0.585, 0.585, { sq: [1, 1, 0.77] })], clip: (x, y, z, d) => Tf(d, 3.262 - y, y - 3.415) },
+  collar: { region: R.cuff, sharp: 9, cell: [0.026, 0.036, 0], prims: [cap('chest', [0, 4.9, 0.005], [0, 5.3, 0.005], 0.285, 0.258, { sq: [1, 1, 1.08] })], clip: (x, y, z, d) => Tf(d, 4.88 - y, y - 5.17 - z * 0.42, 0.2 - Math.hypot(x, (z - 0.005) * 0.92)) },
   arms: { region: R.under, sharp: 14, cell: [0.034, 0.065, 0.13], prims: armSkin, clip: (x, y, z, d) => T(d, 0.55 - ((Math.abs(x) - S[0]) * ca - (y - S[1]) * sa)) },
   openR: { region: R.hand, sharp: 14, cell: [0.017, 0.03, 0.085], prims: openHand }, openL: { region: R.hand, sharp: 14, cell: [0.017, 0.03, 0.085], prims: openHand.map(mirror) },
   fists: { region: R.hand, sharp: 14, cell: [0.015, 0.03, 0.085], prims: both(...fist) },
@@ -153,10 +153,10 @@ const PARTS = {
   mop: { region: R.hair, sharp: 14, cell: [0.03, 0.045, 0.1], prims: hair, clip: (x, y, z, d) => { const h = z - HEAD[2], v = y - HEAD[1]; return Tf(d - 0.012, (h < -0.12 ? 0.17 : h < 0.03 ? 0.05 : -0.24) - v); } },
   shoes: { region: R.shoe, sharp: 14, cell: [0.026, 0.05, 0.11], prims: shoe, clip: (x, y, z, d) => T(d, SOLE + 0.03 - y) },
   soles: { region: R.sole, sharp: 14, cell: [0.022, 0.045, 0], prims: [...sole, ...cleats] },
-  crown: { region: R.cap, sharp: 14, cell: [0.026, 0.05, 0.11], prims: crown, clip: crownClip },
+  crown: { region: R.cap, sharp: 14, cell: [0.026, 0.032, 0.11], prims: crown, clip: crownClip },
   helmet: { region: R.cap, sharp: 14, cell: [0.0165, 0.024, 0.06], prims: shell, clip: helmetClip },
   glove: { region: R.leather, sharp: 14, cell: [0.024, 0.045, 0.1], prims: mitt }, laces: { region: R.lace, sharp: 14, cell: [0.012, 0.022, 0], prims: mittLace },
-  protector: { region: R.gear, sharp: 11, cell: [0.045, 0.08, 0.17], prims: protector, clip: (x, y, z, d) => T(d, z - 0.02, 3.35 - y, y - 5.02, 0.24 - Math.hypot(x, (y - 5.1) * 0.8)) },
+  protector: { region: R.gear, sharp: 11, cell: [0.045, 0.08, 0.17], prims: protector, clip: (x, y, z, d) => T(d - 0.05, z - 0.02, 3.35 - y, y - 5.02, 0.24 - Math.hypot(x, (y - 5.1) * 0.8)) },
   guards: { region: R.gear, sharp: 12, cell: [0.032, 0.06, 0.13], prims: plate },
 };
 const KIT = {

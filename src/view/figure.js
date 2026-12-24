@@ -186,13 +186,19 @@ export class Figure {
       rx = G[0] - s[0]; ry = G[1] - s[1]; rz = G[2] - s[2];
       if (showBat) {
         let k = rx * bx + ry * by + rz * bz; rx -= bx * k; ry -= by * k; rz -= bz * k; const l = Math.hypot(rx, ry, rz) || 1; rx /= l; ry /= l; rz /= l;
+        const cock = clamp(k * 0.55, -0.42, 0.42); // the fist tips along the handle, so the wrist does not have to take the whole angle
         y2[0] = rx; y2[1] = ry; y2[2] = rz; // palm: y x f for the right hand, with f pointing down the handle
         p[0] = -(ry * bz - rz * by) * sd; p[1] = -(rz * bx - rx * bz) * sd; p[2] = -(rx * by - ry * bx) * sd;
+        y2[0] += bx * cock; y2[1] += by * cock; y2[2] += bz * cock; const m = Math.hypot(1, cock); y2[0] /= m; y2[1] /= m; y2[2] /= m;
         for (let j = 0; j < 3; j++) F[j] = G[j] - y2[j] * GRIP[1] + p[j] * GRIP[0];
       } else { const l = Math.hypot(rx, ry, rz) || 1, off = i && (this.kind === 'field' || this.kind === 'catcher') ? 0.42 : 0.24; F[0] = G[0] - (rx / l) * off; F[1] = G[1] - (ry / l) * off; F[2] = G[2] - (rz / l) * off; }
       // elbows hang down, out and a little back; the lead arm of a hitter crosses in front of the chest instead
       const lead = showBat && i, oe = lead ? 0.35 : eo, fe = lead ? 0.75 : -0.5;
       ik(s, F, LEN.upper, LEN.fore, right[0] * sd * oe + fwd[0] * fe, right[1] * sd * oe + fwd[1] * fe - 0.8, right[2] * sd * oe + fwd[2] * fe, el[i], w, pole[i]);
+      if (showBat) { // swing the elbow round so the forearm meets the handle more squarely, as a real grip makes it
+        const e = el[i], n = pole[i], lean = ((w[0] - e[0]) * bx + (w[1] - e[1]) * by + (w[2] - e[2]) * bz) / LEN.fore, over = lean - clamp(lean, -0.4, 0.4);
+        if (over !== 0) { const q = over * (lead ? 0.7 : 0.9); ik(s, F, LEN.upper, LEN.fore, n[0] + bx * q, n[1] + by * q, n[2] + bz * q, e, w, n); }
+      }
       if (showBat && i) for (let j = 0; j < 3; j++) { const m = G[j] - (w[j] + y2[j] * GRIP[1] - p[j] * GRIP[0]); if (j === 0) gx = m; else if (j === 1) gy = m; else gz = m; }
       const e = el[i], n = pole[i];
       this.bone(B.upperR + S, s, e[0] - s[0], e[1] - s[1], e[2] - s[2], n[0], n[1], n[2]);

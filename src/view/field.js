@@ -173,11 +173,11 @@ export function createField(scene, fenceDistance, bases) {
   for (let i = 0; i <= n; i++) {
     const a = -Math.PI / 4 + (i / n) * (Math.PI / 2), f = fenceDistance(a);
     for (const r of [f - 14, f + 1]) { const x = Math.sin(a) * r, z = -Math.cos(a) * r; tp.push(x, 0.04, z); tn.push(0, 1, 0); tu.push(x * 0.05, z * 0.05); }
-    if (i < n) { const k = i * 2; ti.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    if (i < n) { const k = i * 2; ti.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
   }
   const tg = new THREE.BufferGeometry();
   tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2)); tg.setIndex(ti);
-  const track = new THREE.MeshStandardMaterial({ color: '#74482f', roughness: 0.95, envMapIntensity: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+  const track = new THREE.MeshStandardMaterial({ color: '#74482f', roughness: 0.95, envMapIntensity: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
   shadowed(new THREE.Mesh(tg, track));
 
   // bases: canvas bags with rounded shoulders, and the rubber
