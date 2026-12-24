@@ -1,6 +1,6 @@
 // One jointed player. Turns a pose vector into bone matrices with two-bone IK and drives a skinned mesh. No allocation per frame.
 import * as THREE from 'three';
-import { B, BIND, BONES, GRIP, LEN, R, bodyGeometry } from './body.js';
+import { B, BIND, BONES, GRIP, LEN, R, bodyGeometry, shadowBody } from './body.js';
 import { lettering, playerMaterial } from './kit.js';
 import { I } from './poses.js';
 import { clamp, smooth } from './util.js';
@@ -52,7 +52,7 @@ export class Figure {
     this.mesh = new THREE.SkinnedMesh(bodyGeometry('field', 2), this.mat);
     this.mesh.bind(sk, new THREE.Matrix4()); this.mesh.matrixAutoUpdate = false; this.mesh.visible = false; this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 5);
-    scene.add(this.mesh);
+    shadowBody(this.mesh); scene.add(this.mesh);
     this.hand = v3(); this.glove = v3(); this.batIn = v3(); this.batOut = v3(); // world space
     this.ground = new Float32Array(9); // pelvis and both feet, for contact shade
     this.seed = 0;

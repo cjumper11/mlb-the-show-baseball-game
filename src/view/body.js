@@ -256,12 +256,28 @@ export function bodyGeometry(kind, lod, lefty = false) {
   if (kind === 'bat' || kind === 'run') lefty = false;
   const key = `${kind}${lod}${lefty}`;
   if (cache.has(key)) return cache.get(key);
+  const list = shapes(kind, lod, lefty), main = list.reduce((n, p) => n + p.idx.length, 0);
+  if (lod < 2) list.push(...shapes(kind, 2, lefty)); // the light body rides along behind the fine one and casts its shadow
+  const g = pack(list);
+  g.userData.main = main; g.userData.all = g.index.count; g.setDrawRange(0, main);
+  cache.set(key, g);
+  return g;
+}
+/** Shadow maps only need an outline: draw the light body at the end of the index instead of the fine one. */
+export function shadowBody(mesh) {
+  mesh.onBeforeShadow = (r, o, c, sc, g) => { const u = g.userData; if (u.all > u.main) g.setDrawRange(u.main, u.all - u.main); };
+  mesh.onAfterShadow = (r, o, c, sc, g) => g.setDrawRange(0, g.userData.main);
+}
+function shapes(kind, lod, lefty) {
   const list = KIT[kind].map((n) => { const p = piece(n, lod); return p && lefty && (n === 'openR' || n === 'glove' || n === 'laces') ? flip(p) : p; }).filter(Boolean);
   for (const e of extras(kind, lod)) {
     const n = e.pos.length / 3, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), ao = new Uint8Array(n).fill(255);
     for (let i = 0; i < n; i++) { si[i * 4] = B[e.bone]; sw[i * 4] = 255; if (e.region === R.bill && e.nor[i * 3 + 1] < 0) ao[i] = 90; }
     list.push({ ...e, si, sw, ao });
   }
+  return list;
+}
+function pack(list) {
   let nv = 0, ni = 0; for (const p of list) { nv += p.pos.length / 3; ni += p.idx.length; }
   const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 3), si = new Uint8Array(nv * 4), sw = new Uint8Array(nv * 4), info = new Uint8Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let v = 0, k = 0;
@@ -278,7 +294,6 @@ export function bodyGeometry(kind, lod, lefty = false) {
   g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true));
   g.setAttribute('aInfo', new THREE.BufferAttribute(info, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 3, 0), 8);
-  cache.set(key, g);
   return g;
 }
 function flip(p) {

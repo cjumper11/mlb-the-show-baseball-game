@@ -17,6 +17,7 @@ import { createPanels } from './panels.js';
 import { createInput } from './input.js';
 import { createLighting } from './lighting.js';
 import { createQuality } from './quality.js';
+import { LOADING_CSS, createLoading } from './loading.js';
 import { TOUCH_CSS, createTouch } from './touch.js';
 import { REPLAY_CSS, createReplay } from './replay.js';
 import { DERBY_CSS, createDerbyHud } from './derby.js';
@@ -32,7 +33,7 @@ export function createView(container, { constants }) {
   const nameOf = (id) => pitchTypes.find((p) => p.id === id)?.name ?? '';
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS + DERBY_CSS + REPORT_CSS;
+  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS + DERBY_CSS + REPORT_CSS + LOADING_CSS;
   const canvas = el('<canvas class="nd-canvas" aria-label="Baseball field"></canvas>', container);
   const veil = el('<div class="nd-veil"></div>', container);
   const ui = el('<div class="nd"></div>', container);
@@ -44,18 +45,12 @@ export function createView(container, { constants }) {
   }
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#050912');
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.22;
-  const lighting = createLighting(renderer, scene);
   scene.fog = new THREE.FogExp2('#1d2942', 0.00062); // night air over a lit park
 
-  const field = createField(scene, constants.fenceDistance, constants.BASES);
-  const stadium = createStadium(renderer, scene, constants);
-  const players = createPlayers(scene);
-  const ball = createBall(scene, constants.fenceDistance);
-  const zone = createZone(scene, constants.ZONE);
-  const fx = createFx(scene, reduced);
   const cam = createCamera(reduced);
   const audio = createAudio();
-  const quality = createQuality(renderer, { field, stadium, lighting, players });
+  const park = {}, quality = createQuality(renderer, park);
+  let lighting, field, stadium, players, ball, zone, fx, replay; // built a slice at a time by raise(), behind the title
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
@@ -67,10 +62,10 @@ export function createView(container, { constants }) {
     timeScale: 1, onRematch: null, onPause: null,
     attach, render, beforeStep, onEvents, showMenu, setPaused,
     /** diagnostics for development */
-    debug: { renderer, scene, cam, quality, audio, players, ball },
+    debug: { renderer, scene, cam, quality, audio, get players() { return players; }, get ball() { return ball; }, get ready() { return loading.done; } },
   };
 
-  const skip = () => { if (replay.active) replay.stop(); else game?.input.skip(); };
+  const skip = () => { if (replay?.active) replay.stop(); else game?.input.skip(); };
   const mute = () => { hud.setMuted(audio.toggleMute()); panels.sync(); };
   const hud = createHud(ui, {
     pitchTypes, onPitch: (id) => { audio.unlock(); game?.input.selectPitch(id); audio.ui(); }, onPause: () => view.onPause?.(), onMute: mute,
@@ -78,7 +73,6 @@ export function createView(container, { constants }) {
   hud.setMuted(audio.muted);
   const derbyHud = createDerbyHud(ui);
   const report = createReport(nameOf);
-  const replay = createReplay(ui, { players, ball, cam, fx, audio, hud, onParty: () => stadium.cheer(1) });
   const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
   const input = createInput(canvas, {
     camera: cam, audio, pitchTypes, onTouch: () => touch.enable(), onHurry: () => { hurry = true; }, onMute: mute, onSkip: skip, onMeter: () => { queued = true; },
@@ -89,19 +83,37 @@ export function createView(container, { constants }) {
   if (window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) touch.enable();
   function resize() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
-    cam.resize(w / h); quality.resize(w, h); fx.resize(h * quality.ratio);
+    cam.resize(w / h); quality.resize(w, h); fx?.resize(h * quality.ratio);
     ui.style.fontSize = `${clamp(Math.min(w / 1280, h / 720) * 14, 11, 26).toFixed(2)}px`;
     cls(ui, 'tall', w / h < 0.8); cls(ui, 'flat', w > h && h < 520);
     input.refresh();
   }
-  quality.init();
   resize();
   new ResizeObserver(resize).observe(container);
-  // compile shaders and upload textures now, so nothing hitches the first time it appears in play
-  renderer.compile(scene, cam.camera);
-  scene.traverse((o) => { const t = o.material?.map; if (t) renderer.initTexture(t); });
+
+  /** Builds everything in the 3D scene, yielding the share done so each slice fits in a frame or so. */
+  function* raise() {
+    lighting = park.lighting = createLighting(renderer, scene); yield 0.05;
+    field = park.field = createField(scene, constants.fenceDistance, constants.BASES); yield 0.12;
+    stadium = park.stadium = createStadium(renderer, scene, constants); yield 0.22;
+    players = createPlayers(scene); ball = createBall(scene, constants.fenceDistance); zone = createZone(scene, constants.ZONE); fx = createFx(scene, reduced);
+    replay = createReplay(ui, { players, ball, cam, fx, audio, hud, onParty: () => stadium.cheer(1) }); yield 0.3;
+    park.players = players; quality.init(); resize();
+    // graphics drivers can compile shaders on the side, so start them now and carry on with the bodies meanwhile
+    let compiled = !renderer.getContext().getExtension('KHR_parallel_shader_compile');
+    if (compiled) renderer.compile(scene, cam.camera); else { const ok = () => { compiled = true; }; renderer.compileAsync(scene, cam.camera).then(ok, ok); }
+    yield 0.38;
+    for (const share of players.prepare()) yield 0.38 + share * 0.4;
+    stadium.populate(); yield 0.86;
+    const maps = []; scene.traverse((o) => { const t = o.material?.map; if (t) maps.push(t); });
+    for (const t of new Set(maps)) { renderer.initTexture(t); yield 0.9; }
+    for (let i = 0; i < 240 && !compiled; i++) yield -0.94; // negative: nothing to do but wait for the next frame
+    draw(); yield 1; // the first picture is the slowest, so take it while the cover is still up
+  }
+  const loading = createLoading(ui, raise, () => { if (game) begin(); else stadium.drawBoard(null); });
 
   function resetVisuals() {
+    if (!loading.done) return;
     derbyHud.close(); derbyHud.update(null); replay.reset(); players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
     view.timeScale = 1; slowT = 0; overT = 0; steps = 0; clock = 0; lastPhase = lastRole = ''; paused = false;
     hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = false; cutT = 0;
@@ -109,26 +121,30 @@ export function createView(container, { constants }) {
   }
   function attach(g) {
     resetVisuals();
-    game = g; input.attach(g); report.reset();
+    game = g; report.reset();
+    if (loading.done) begin(); else { panels.closeAll(); loading.solo(true); } // pressed play early: start as soon as the park is up
+  }
+  function begin() {
+    input.attach(game);
     hud.root.hidden = false;
     cam.home(true);
     audio.bed(0.5);
-    stadium.drawBoard(g.state);
+    stadium.drawBoard(game.state);
   }
   function showMenu(cb) {
     menuCb = cb ?? menuCb;
     resetVisuals();
     game = null; playing = false; veil.style.opacity = veilShown = 0; input.attach(null); input.setEnabled(false);
     touch.update(null, false); hud.root.hidden = true; cls(canvas, 'bat', false); cls(canvas, 'aim', false);
-    cam.menu(); audio.bed(0.22); stadium.drawBoard(null);
+    cam.menu(); audio.bed(0.22); stadium?.drawBoard(null);
     panels.title(menuCb);
   }
   function setPaused(on, cb) {
-    if (on && (!game || game.state.phase === 'gameOver')) return; // nothing to pause behind the title or the final score
+    if (on && (!game || !loading.done || game.state.phase === 'gameOver')) return; // nothing to pause behind the title or the final score
     paused = on; audio.duck(on); panels.pause(on, cb, game?.state);
   }
   function beforeStep() {
-    if (!game) return;
+    if (!game || !loading.done) return;
     const s = game.state;
     steps++; prevMeter = s.meter.value;
     replay.record(s);
@@ -148,7 +164,7 @@ export function createView(container, { constants }) {
 
   // ---- events
   function onEvents(events) {
-    if (!game || !events.length) return;
+    if (!game || !loading.done || !events.length) return;
     const s = game.state, userBats = s.userRole === 'bat', b = s.ball;
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
@@ -246,7 +262,14 @@ export function createView(container, { constants }) {
     return null;
   }
 
+  /** Shadow maps cover plate to mound while pitching, and the area around the ball once it is hit. */
+  function draw() {
+    if (replay.showing) replay.aim(lighting); else if (cam.mode === 'home' || !game) lighting.aim(0, -27, 41); else if (cam.mode === 'trot') { const h = hitterOf(game.state); lighting.aim(h?.x ?? 0, h?.z ?? 0, 16); } else lighting.aim(cam.focus.x, cam.focus.z, 62);
+    renderer.render(scene, cam.camera);
+  }
+
   function render(alpha, frameDt) {
+    if (!loading.done) { view.timeScale = 0; loading.step(); if (loading.done) view.timeScale = 1; return; }
     const dt = paused ? 0 : frameDt;
     uiClock += dt;
     updateTime(frameDt);
@@ -268,7 +291,7 @@ export function createView(container, { constants }) {
         hud.update(s, uiClock, 0, false);
         const on = !paused; touch.update(s, on); if (on !== playing) { playing = on; input.setEnabled(on); }
         fx.update(dt); stadium.update(uiClock, dt, reduced);
-        renderer.render(scene, cam.camera);
+        draw();
         return;
       }
 
@@ -290,11 +313,9 @@ export function createView(container, { constants }) {
       if (s.phase === 'gameOver') { overT += dt; if (s.derby) { if (overT > 0.9) derbyHud.finish(s, () => view.onRematch?.(), () => showMenu(), (k) => audio.ui(k)); } else if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu(), () => report.html(s)); }
     } else cam.update(frameDt, null, ball, null, false);
     fx.update(dt); stadium.update(uiClock, dt, reduced);
-    quality.frame(frameDt, !s || (s.phase !== 'pitch' && s.phase !== 'windup'));
-    if (!s || (s.phase !== 'pitch' && s.phase !== 'windup' && s.phase !== 'inPlay')) players.warm();
-    // shadow maps cover plate to mound while pitching, and the area around the ball once it is hit
-    if (replay.showing) replay.aim(lighting); else if (cam.mode === 'home' || !s) lighting.aim(0, -27, 41); else if (cam.mode === 'trot') { const h = hitterOf(s); lighting.aim(h?.x ?? 0, h?.z ?? 0, 16); } else lighting.aim(cam.focus.x, cam.focus.z, 62);
-    renderer.render(scene, cam.camera);
+    quality.frame(frameDt, !s || s.phase === 'halfBreak' || s.phase === 'gameOver' ? 2 : s.phase === 'prePitch' || (s.phase === 'result' && !homer) ? 1 : 0);
+    if (!s || s.phase === 'halfBreak' || paused) players.warm();
+    draw();
   }
   return view;
 }
