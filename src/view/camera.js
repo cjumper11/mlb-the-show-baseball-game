@@ -51,6 +51,8 @@ export function createCamera(reduced) {
     home(cut) { mode = 'home'; setGoal(HOME); if (cut) { snap(); apply(); } settled = false; },
     /** Follow the hitter around the bases after a home run, from inside the diamond. */
     trot() { mode = 'trot'; fresh = true; },
+    /** Fixed shot, placed outright every frame by the replay. */
+    shot(x, y, z, lx, ly, lz, fov) { mode = 'shot'; punch = shake = 0; settled = false; Object.assign(goal, { x, y, z, lx, ly, lz, fov }); snap(); apply(); },
     get distanceHome() { return Math.hypot(S.x.x - HOME.x, S.y.x - HOME.y, S.z.x - HOME.z); },
     contact(strength, zoom = 0) { if (!reduced) { shake = strength; punch = zoom; } },
     /** Pointer (normalised device coordinates) to the plate plane, always from the settled view, so aim has no lag. */

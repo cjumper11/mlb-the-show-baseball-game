@@ -92,9 +92,9 @@ export function createFx(scene, reduced) {
       if (swoosh.visible) { swoosh.material.uniforms.o.value = swooshO; buildRibbon(); }
     },
     /** power 0..1; real time, so it plays through the freeze */
-    impact(x, y, z, power) {
+    impact(x, y, z, power, ring = true) {
       if (reduced) return;
-      shockT = 0; shockS = 0.8 + power * 2.4; shock.position.set(x, y, z); shock.visible = true;
+      shockT = ring ? 0 : 1; shockS = 0.8 + power * 2.4; shock.position.set(x, y, z); shock.visible = ring;
       sm.uniforms.t.value = 0; sm.uniforms.n.value = 0.25 + power * 0.75; sm.uniforms.o.value.set(x, y, z); sparks.visible = true;
     },
     puff(x, z, size = 1) { const p = puffs[next++ % puffs.length]; p.t = 0; p.k = size; p.s.position.set(x, 0.5, z); p.s.visible = true; },

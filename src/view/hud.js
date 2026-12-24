@@ -84,11 +84,11 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
     setMuted(m) { muteBtn.innerHTML = m ? ICON.off : ICON.on; muteBtn.setAttribute('aria-label', m ? 'Unmute sound' : 'Mute sound'); },
     reset() { B.who = P.who = null; inningKey = 0; readOff = timeOff = callOff = 0; cls(read, 'on', false); cls(call, 'on', false); },
     pitchRead(mph, name) { show(rp, true); show(rh, false); text($(rp, '.big span'), String(Math.round(mph))); text($(rp, '.sub'), name ?? ''); readOff = now + 3.2; },
-    hitRead(ev, la, dist) {
+    hitRead(ev, la, dist, seconds = 6) {
       show(rp, false); show(rh, true); text(rdd[0], `${Math.round(ev)} mph`);
       if (la != null) text(rdd[1], `${Math.round(la)}\u00b0`);
       rdist.forEach((n) => show(n, dist != null)); if (dist != null) text(rdd[2], `${Math.round(dist)} ft`);
-      readOff = now + 6;
+      readOff = now + seconds;
     },
     /** e: contact or call event with timing, timingMs and aim. Says what was wrong, timing first, then aim. */
     timing(e, kind) {

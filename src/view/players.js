@@ -134,7 +134,7 @@ export function createPlayers(scene) {
         let fade = r.fadeIn;
         // distant fielders are drawn slightly larger so they stay readable
         r.fig.grow = 1 + 0.32 * smooth(80, 270, Math.hypot(cam.x - x, cam.z - z));
-        if (kind !== 'bat') fade *= smooth(kind === 'run' ? 5 : 9, kind === 'run' ? 9 : 17, Math.hypot(cam.x - x, cam.y - 3, cam.z - z));
+        if (kind !== 'bat' && !state.solid) fade *= smooth(kind === 'run' ? 5 : 9, kind === 'run' ? 9 : 17, Math.hypot(cam.x - x, cam.y - 3, cam.z - z));
         r.fig.setFade(fade); r.fig.fade = fade;
         if (fade < 0.02) r.fig.hide();
         else r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate');

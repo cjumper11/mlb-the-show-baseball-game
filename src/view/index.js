@@ -16,8 +16,9 @@ import { createPanels } from './panels.js';
 import { createInput } from './input.js';
 import { createQuality } from './quality.js';
 import { TOUCH_CSS, createTouch } from './touch.js';
+import { REPLAY_CSS, createReplay } from './replay.js';
 
-const STEP = 1 / 120, CUT = 0.16;
+const STEP = 1 / 120, CUT = 0.16, REPLAY_AT = 2.3;
 const DEFAULT_PITCHES = [['fastball', 'Fastball'], ['curveball', 'Curveball'], ['slider', 'Slider'], ['changeup', 'Changeup']].map(([id, name], i) => ({ id, name, key: String(i + 1) }));
 const SWING_COLOUR = { early: '#5fb4ff', late: '#ff8a3d', good: '#ffe28a' };
 const MINOR = /^(ball|foul|foul ball|called strike|swinging strike|strike)$/i;
@@ -27,7 +28,7 @@ export function createView(container, { constants }) {
   const nameOf = (id) => pitchTypes.find((p) => p.id === id)?.name ?? '';
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS;
+  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS;
   const canvas = el('<canvas class="nd-canvas" aria-label="Baseball field"></canvas>', container);
   const veil = el('<div class="nd-veil"></div>', container);
   const ui = el('<div class="nd"></div>', container);
@@ -64,12 +65,13 @@ export function createView(container, { constants }) {
     debug: { renderer, scene, cam, quality, audio, players, ball },
   };
 
-  const skip = () => game?.input.skip();
+  const skip = () => { if (replay.active) replay.stop(); else game?.input.skip(); };
   const mute = () => { hud.setMuted(audio.toggleMute()); panels.sync(); };
   const hud = createHud(ui, {
     pitchTypes, onPitch: (id) => { audio.unlock(); game?.input.selectPitch(id); audio.ui(); }, onPause: () => view.onPause?.(), onMute: mute,
   });
   hud.setMuted(audio.muted);
+  const replay = createReplay(ui, { players, ball, cam, fx, audio, hud, onParty: () => stadium.cheer(1) });
   const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
   const input = createInput(canvas, {
     camera: cam, audio, pitchTypes, onTouch: () => touch.enable(), onMute: mute, onSkip: skip, onMeter: () => { queued = true; },
@@ -93,7 +95,7 @@ export function createView(container, { constants }) {
   scene.traverse((o) => { const t = o.material?.map; if (t) renderer.initTexture(t); });
 
   function resetVisuals() {
-    players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
+    replay.reset(); players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
     view.timeScale = 1; slowT = 0; overT = 0; steps = 0; clock = 0; lastPhase = lastRole = ''; paused = false;
     hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = false; cutT = 0;
     audio.duck(false);
@@ -122,6 +124,7 @@ export function createView(container, { constants }) {
     if (!game) return;
     const s = game.state;
     steps++; prevMeter = s.meter.value;
+    replay.record(s);
     players.beforeStep(s.actors); ball.beforeStep(s.ball);
   }
 
@@ -132,6 +135,7 @@ export function createView(container, { constants }) {
     if (slowT > 0 && !paused) slowT = Math.max(0, slowT - dt);
     if (phase !== 'inPlay' && phase !== 'result') slowT = 0;
     view.timeScale = slowT <= 0 ? 1 : slowT >= slowDur ? slowTo : lerp(1, slowTo, slowT / slowDur);
+    if (replay.active) view.timeScale = 0;
   }
 
   // ---- events
@@ -171,7 +175,7 @@ export function createView(container, { constants }) {
           break;
         case 'homeRun': {
           const t = s.half === 'top' ? s.teams.away : s.teams.home;
-          homer = true;
+          homer = true; if (userBats && hit) replay.homer(hit, e.distance);
           hud.callout('Home run', e.distance ? `${Math.round(e.distance)} feet` : '', 'hr', t.primary, 6);
           if (hit) hud.hitRead(hit.exitVelo, hit.launchAngle, e.distance);
           slow(0.45, 0.9, 0.7); audio.cheer(1, 5); stadium.cheer(1); audio.sting('homer'); fx.fireworks(t.primary);
@@ -242,6 +246,18 @@ export function createView(container, { constants }) {
       if (s.phase !== lastPhase) { enterPhase(s); lastPhase = s.phase; }
       if (s.userRole !== lastRole) { lastRole = s.userRole; input.refresh(); }
       stadium.drawBoard(s);
+
+      // a home run by the user gets a replay once the hitter has had his trot
+      if (homer && !reduced && s.phase === 'result' && s.phaseT > REPLAY_AT && !replay.active && replay.ready && !paused) replay.start(s);
+      if (replay.active) {
+        if (replay.render(dt, dt)) { cam.home(true); game.input.skip(); }
+        veil.style.opacity = veilShown = Math.round(replay.veil * 50) / 50;
+        hud.update(s, uiClock, 0, false);
+        const on = !paused; touch.update(s, on); if (on !== playing) { playing = on; input.setEnabled(on); }
+        fx.update(dt); stadium.update(uiClock, dt, reduced);
+        renderer.render(scene, cam.camera);
+        return;
+      }
 
       ball.render(s, alpha, cam.camera, gdt, clock, inGlove && cam.mode === 'home' && s.ball.z > 2.5);
       // long trips back to the plate are a quick dissolve instead of a whip pan
