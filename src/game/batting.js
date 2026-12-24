@@ -30,7 +30,7 @@ export function resolveSwing({ err, dx, dy, radius, window, kind, batter, ballX,
   const pure = clamp((quality - 0.85) / 0.1, 0, 1); // squared up: a reliable line drive
   const side = batter.hand === 'R' ? 1 : -1; // early pulls a righty to left field (negative)
   let spray = te * 60 * side + ballX * 5 + rng.gauss(12 - 4 * pure);
-  let launch = 11 + 7 * pure + (dy / r) * 22 + rng.gauss(lerp(17 - 5 * quality + 5 * miss, 8, pure));
+  let launch = 11 + 4 * pure + (dy / r) * 22 + rng.gauss(lerp(17 - 5 * quality + 5 * miss, 8, pure));
   let exitVelo = 58 + 41.5 * quality ** 0.8 + (batter.power - 60) * 0.17 * (0.4 + quality) + rng.gauss(4.5 - 2 * quality);
   if (kind === 'power') { exitVelo += 7.5 * quality + 1; launch += 5; }
 

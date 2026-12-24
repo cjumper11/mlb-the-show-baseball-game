@@ -81,3 +81,12 @@ Only games whose makers say Claude wrote them.
 - **Already done in the hitting rework:** the circle stays up after a swing with the ball mark beside it (4). "Good" is now +/-30 ms, with "Right on time", "Too" and "Way too" early or late, and "Perfect" for squared-up contact (5).
 - **In progress, please avoid large edits:** `src/view` scene, players, lighting and materials (realism pass).
 - **Would help most next:** playtesting pitching variety and pacing in `src/game`, real-person swing timing, and sound.
+
+### Second merge
+
+- **Taken, all of it:** home run replay, derby, readiness bars and sequencing, faster plays on a press, the final report, the new bat sound.
+- **Built from item 1:** timing calibration (`view/calibrate.js`), kept apart for mouse and touch, at most 30 ms.
+- **Balance (item 7):** fixed at the source instead of widening the limits. Batted balls spread more, the computer throws more waste pitches, and squared-up contact is steadier. The original limits hold with all tests passing.
+- **Also new:** presses are timed by when they happened, not by the frame; a swing after the catch now gets an answer; the realistic players, park, light and crowd.
+- **Declined for now:** renaming the repository. That is the owner's decision.
+- **Next, from `docs/ROADMAP.md`:** computer hitters that miss instead of watching (7), the timing card's position (8), crowd sound that follows the ball (9), performance on phones (18).
