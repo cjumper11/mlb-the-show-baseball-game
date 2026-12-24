@@ -129,7 +129,7 @@ export function createPlayers(scene) {
         if (fade < 0.02) r.fig.hide();
         else r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate');
         // ball in possession: moving with a defender at chest height
-        if (state.phase === 'inPlay' && ball.visible && fade > 0.1 && (kind === 'field' || kind === 'catcher')) {
+        if ((state.phase === 'inPlay' || state.phase === 'result') && ball.visible && fade > 0.1 && (kind === 'field' || kind === 'catcher')) {
           const near = Math.abs(ball.x - x) + Math.abs(ball.z - z) < 2.6 && ball.y > 0.8 && ball.y < 7;
           if (near && Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16) {
             const q = a.action === 'throw' && t > 0.07 ? r.fig.hand : r.fig.glove;

@@ -91,7 +91,6 @@ export function createBall(scene, fenceDistance) {
       const k = 1 - holdK * 0.35; ball.scale.multiplyScalar(k); rim.scale.multiplyScalar(k); halo.scale.multiplyScalar(1 - holdK * 0.5);
       if (holdK > 0.4) trail.visible = false;
     },
-    get isHeld() { return holdK > 0.5; },
     onContact() { hv = 0; grounded = false; predictIn = 4; clearTrail(); },
     onGround() { grounded = true; L.active = false; },
     /** hidden: the ball is in the catcher's glove, right under the camera */

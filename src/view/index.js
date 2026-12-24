@@ -51,7 +51,7 @@ export function createView(container, { constants }) {
   const quality = createQuality(renderer, { field, stadium });
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false;
-  let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, secured = false, cutT = 0, cutTo = 'home', veilShown = 0;
+  let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
   const nearest = { x: 0, z: 0 };
 
   const view = {
@@ -89,7 +89,7 @@ export function createView(container, { constants }) {
   function resetVisuals() {
     players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
     view.timeScale = 1; slowT = 0; overT = 0; steps = 0; clock = 0; lastPhase = lastRole = ''; paused = false;
-    hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = secured = false; cutT = 0;
+    hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = false; cutT = 0;
     audio.duck(false);
   }
   function attach(g) {
@@ -178,7 +178,6 @@ export function createView(container, { constants }) {
 
   function enterPhase(s) {
     const ph = s.phase;
-    secured = false;
     if (ph === 'result' && s.lastResult) {
       const { text, detail } = s.lastResult, team = s.half === 'top' ? s.teams.away : s.teams.home;
       if (!homer) { const minor = MINOR.test(text); hud.callout(text, minor ? '' : detail, minor ? '' : 'big', team.primary, minor ? 1.1 : 2.1); }
@@ -231,9 +230,7 @@ export function createView(container, { constants }) {
       if (s.userRole !== lastRole) { lastRole = s.userRole; input.refresh(); }
       stadium.drawBoard(s);
 
-      // play over and the ball at rest off the ground: a fielder has it, so do not leave it hanging in the air
-      if (s.phase === 'result' && hit && !homer && (ball.isHeld || (s.ball.y > 0.8 && Math.abs(ball.sx) + Math.abs(ball.sy) + Math.abs(ball.sz) < 0.01))) secured = true;
-      ball.render(s, alpha, cam.camera, gdt, clock, secured || (inGlove && cam.mode === 'home' && s.ball.z > 2.5));
+      ball.render(s, alpha, cam.camera, gdt, clock, inGlove && cam.mode === 'home' && s.ball.z > 2.5);
       // long trips back to the plate are a quick dissolve instead of a whip pan
       if (cutT > 0) { const was = cutT; cutT = Math.max(0, cutT - dt); if (was > CUT && cutT <= CUT) { if (cutTo === 'trot') cam.trot(); else cam.home(true); } }
       const v = Math.round((1 - Math.abs(cutT / CUT - 1)) * 50) / 50; if (v !== veilShown) { veilShown = v; veil.style.opacity = v; }
