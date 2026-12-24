@@ -1,6 +1,6 @@
 # Night Duel Baseball
 
-A 3D baseball game for your computer's browser, built around the duel between pitcher and batter. Three innings against the computer, with fictional teams and players.
+A 3D baseball game for your browser, on a computer or a phone, built around the duel between pitcher and batter. Three innings against the computer, with fictional teams and players.
 
 ## Play it
 
@@ -23,6 +23,10 @@ Then open `dist/index.html` in your browser. It works offline.
 | 1 to 4 | | Fastball, curveball, slider, changeup |
 
 Enter skips waits, Esc or P pauses, M mutes. Start on Rookie while you learn the timing.
+
+## Publishing
+
+Every push to `main` runs the tests, builds the game and puts it on GitHub Pages (`.github/workflows/publish.yml`). If a test fails, the live game stays as it was.
 
 ## Code
 
