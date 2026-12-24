@@ -71,11 +71,11 @@ export function planSwing({ state, pitch, history, batter, profile, rng }) {
   let p;
   if (inZone(x, y)) {
     const centre = 1 - Math.max(Math.abs(x) / 0.83, Math.abs(y - 2.5));
-    p = 0.55 + 0.22 * centre + 0.14 * known + profile.zoneSwing + (strikes === 2 ? 0.17 : 0) - (balls + strikes === 0 ? 0.12 : 0);
+    p = 0.55 + 0.22 * centre + 0.14 * known + profile.zoneSwing + (strikes === 2 ? 0.27 : 0) - (balls + strikes === 0 ? 0.12 : 0);
     if (balls === 3 && strikes === 0) p = 0.12;
   } else {
     const out = Math.max(Math.abs(x) - ZONE.right, ZONE.bottom - y, y - ZONE.top);
-    p = (0.46 + (strikes === 2 ? 0.14 : 0) + (breaking ? 0.08 : 0) + 0.22 * Math.max(0, setup(history, pitch) - 0.45) - balls * 0.05 - known * 0.15) * profile.chase * Math.exp(-out / 0.45);
+    p = (0.46 + (strikes === 2 ? 0.2 : 0) + (breaking ? 0.08 : 0) + 0.22 * Math.max(0, setup(history, pitch) - 0.45) - balls * 0.05 - known * 0.15) * profile.chase * Math.exp(-out / 0.45);
     if (balls === 3 && strikes < 2) p *= 0.5;
   }
   if (!rng.chance(clamp(p, 0, 0.97))) return null;
@@ -88,7 +88,8 @@ export function planSwing({ state, pitch, history, batter, profile, rng }) {
   const sharp = (1.12 - 0.62 * known) * (1 + 0.55 * fooled);
   const skill = 1.22 - batter.contact * 0.0034;
   const corner = 0.85 + 0.3 * Math.max(Math.abs(x) / 0.83, Math.abs(y - 2.5));
-  const place = profile.place * skill * sharp * corner * (breaking ? 1.12 : 1);
+  const under = breaking && y < ZONE.bottom ? 1.25 : 1; // the ball that drops off the table
+  const place = profile.place * skill * sharp * corner * under * (breaking ? 1.12 : 1);
   return {
     kind: strikes < 2 && batter.power > 66 && rng.chance(0.3 + known * 0.3) ? 'power' : 'normal',
     err: bias + rng.gauss(profile.timing * skill * sharp),

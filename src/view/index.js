@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CSS } from './style.js';
 import { cls, el } from './dom.js';
-import { clamp, lerp, storage } from './util.js';
+import { clamp, lerp, storage, smooth } from './util.js';
 import { createCalibration } from './calibrate.js';
 import { createField } from './field.js';
 import { createStadium } from './stadium.js';
@@ -59,6 +59,16 @@ export function createView(container, { constants }) {
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
+  /** How exciting a ball in the air is: deep, well up and still falling towards the wall. 0..1. */
+  let carry = 0;
+  function followBall(s) {
+    const up = s.phase === 'inPlay' && s.landing && s.ball.visible && s.ball.y > 8;
+    if (up) {
+      const deep = smooth(210, 360, Math.hypot(s.landing.x, s.landing.z)), gone = clamp(Math.hypot(s.ball.x, s.ball.z) / Math.max(1, Math.hypot(s.landing.x, s.landing.z)), 0, 1);
+      carry = deep * (0.3 + 0.7 * gone); audio.rise(carry);
+    } else { audio.rise(0); if (s.phase !== 'inPlay') carry = 0; }
+    audio.hush(s.phase === 'windup' && (s.strikes === 2 || s.balls === 3) ? 0.55 : 1);
+  }
   const calibration = createCalibration(storage);
   let swingTint = 'good', shiftUsed = 0;
   const nearest = { x: 0, z: 0 };
@@ -173,7 +183,7 @@ export function createView(container, { constants }) {
             if (k > 0.35) { audio.barrel(k); audio.cheer(0.3 + 0.45 * k, 2.4); stadium.cheer(0.4 + 0.3 * k); }
           }
           break;
-        case 'catch': audio.glove(s.phase === 'inPlay' ? 0.55 : 0.95); if (s.phase !== 'inPlay') inGlove = true; break;
+        case 'catch': audio.glove(s.phase === 'inPlay' ? 0.55 : clamp(0.6 + ((lastPitch?.mph ?? 88) - 78) * 0.035, 0.6, 1.25)); if (s.phase !== 'inPlay') inGlove = true; break;
         case 'throw': audio.release(); break;
         case 'bounce': audio.bounce(0.6); ball.onGround(); if (Math.hypot(b.x, b.z) < 400) fx.puff(b.x, b.z, 0.9); break;
         case 'wall': audio.thud(); fx.puff(b.x * 0.99, b.z * 0.99, 1.2); audio.cheer(0.5, 2); break;
@@ -194,7 +204,7 @@ export function createView(container, { constants }) {
           break;
         }
         case 'hitResult': if (hit) hud.hitRead(e.exitVelo ?? hit.exitVelo, hit.launchAngle, e.distance > 0 ? e.distance : null); break;
-        case 'out': if (e.kind !== 'strikeout') { audio.cheer(0.32, 1.4); if (userBats) audio.groan(0.18); } break;
+        case 'out': if (e.kind !== 'strikeout') { audio.cheer(0.32, 1.4); if (userBats) audio.groan(0.18 + 0.4 * carry); } break;
         case 'strikeout': audio.cheer(0.45, 1.8); if (!userBats) { audio.sting('strikeout'); stadium.cheer(0.45); } break;
         case 'walk': audio.groan(0.15); break;
         case 'run': audio.cheer(0.7, 2.6); stadium.cheer(0.75); audio.sting('score'); break;
@@ -258,7 +268,7 @@ export function createView(container, { constants }) {
       input.frame(document.timeline?.currentTime ?? performance.now(), (1 - alpha) * STEP);
       if (s.phase !== lastPhase) { enterPhase(s); lastPhase = s.phase; }
       if (s.userRole !== lastRole) { lastRole = s.userRole; input.refresh(); }
-      stadium.drawBoard(s);
+      stadium.drawBoard(s); followBall(s);
 
       // a home run by the user gets a replay once the hitter has had his trot
       if (homer && !reduced && s.phase === 'result' && s.phaseT > REPLAY_AT && !replay.active && replay.ready && !paused) replay.start(s);
