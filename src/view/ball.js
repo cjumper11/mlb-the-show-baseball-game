@@ -56,7 +56,7 @@ export function createBall(scene, fenceDistance) {
   scene.add(shadow, trail, halo, rim, ball, inner, outer);
 
   let px = 0, py = 0, pz = 0, had = false, vx = 0, vy = 0, vz = 0, hv = 0, predictIn = 0, grounded = false, holdK = 0, hot = 0;
-  const hp = { x: 0, y: 0, z: 0 };
+  const hp = { x: 0, y: 0, z: 0 }, met = { x: 0, y: 0, z: 0, k: 0 }; // met: how far the drawn ball is from the true one just after contact
   const L = out.landing;
   function clearTrail() { len = 0; }
 
@@ -80,7 +80,7 @@ export function createBall(scene, fenceDistance) {
   const size = [0.13, 0], acc = { x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0 };
 
   return Object.assign(out, {
-    reset() { holdK = 0; this.heat(0); had = false; clearTrail(); hv = 0; grounded = true; L.active = false; },
+    reset() { holdK = met.k = 0; this.heat(0); had = false; clearTrail(); hv = 0; grounded = true; L.active = false; },
     beforeStep(b) {
       if (b.visible) {
         if (had) {
@@ -106,6 +106,17 @@ export function createBall(scene, fenceDistance) {
       ball.scale.multiplyScalar(k); rim.scale.multiplyScalar(k); halo.scale.multiplyScalar(1 - holdK * 0.5);
       if (holdK > 0.4) { trail.visible = false; if (hot) this.heat(0); } // the glow of a well-hit ball ends in the glove
     },
+    /** Call on the frame of contact, once the bat is posed: a very early or late swing meets the ball further out or deeper than arms can reach, so the ball leaves from the barrel and eases onto its true path. Returns the point. */
+    meet(bat) {
+      if (!bat.on || !ball.visible) return null;
+      const { a, b } = bat, dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+      const k = clamp(((out.x - a[0]) * dx + (out.y - a[1]) * dy + (out.z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz || 1), 0.6, 0.95);
+      const x = a[0] + dx * k - out.x, y = a[1] + dy * k - out.y, z = a[2] + dz * k - 0.2 - out.z;
+      if (Math.hypot(x, y, z) > 5) return null;
+      met.x = x; met.y = y; met.z = z; met.k = 1;
+      const p = ball.position.set(out.x + x, out.y + y, out.z + z); rim.position.copy(p); halo.position.copy(p); shadow.position.x = p.x; shadow.position.z = p.z;
+      return p;
+    },
     /** 0 = normal pitch trail, 1 = blazing, for squared-up contact */
     heat(k) { hot = k; trail.material.uniforms.o.value = 0.4 + 0.5 * k; trail.material.uniforms.c.value.setRGB(0.86 + 0.14 * k, 0.93 - 0.15 * k, 1 - 0.7 * k); },
     onContact() { hv = 0; grounded = false; predictIn = 4; clearTrail(); },
@@ -117,7 +128,8 @@ export function createBall(scene, fenceDistance) {
       out.visible = b.visible;
       if (jump) { out.x = b.x; out.y = b.y; out.z = b.z; } else { out.x = lerp(px, b.x, alpha); out.y = lerp(py, b.y, alpha); out.z = lerp(pz, b.z, alpha); }
       out.sx = jump ? 9 : b.x - px; out.sy = jump ? 9 : b.y - py; out.sz = jump ? 9 : b.z - pz;
-      const x = out.x, y = out.y, z = out.z, vis = b.visible && !hidden;
+      met.k = met.k < 0.02 ? 0 : met.k * Math.exp(-dt * 18);
+      const ox = met.x * met.k, oy = met.y * met.k, oz = met.z * met.k, x = out.x + ox, y = out.y + oy, z = out.z + oz, vis = b.visible && !hidden;
       ball.visible = rim.visible = halo.visible = shadow.visible = vis;
       trail.visible = vis && len > 2;
       if (vis) {
@@ -135,9 +147,9 @@ export function createBall(scene, fenceDistance) {
           const vX = camera.position.x - x, vY = camera.position.y - y, vZ = camera.position.z - z;
           for (let i = 0; i < TRAIL; i++) {
             const n = Math.min(i, len) - 1, k = i <= 0 ? -1 : (head - Math.min(n, len - 1) + TRAIL * 2) % TRAIL;
-            const ax = k < 0 ? x : hx[k], ay = k < 0 ? y : hy[k], az = k < 0 ? z : hz[k];
+            const ax = k < 0 ? x : hx[k] + ox, ay = k < 0 ? y : hy[k] + oy, az = k < 0 ? z : hz[k] + oz;
             const k2 = (head - Math.min(n + 1, len - 1) + TRAIL * 2) % TRAIL;
-            let dx = ax - hx[k2], dy = ay - hy[k2], dz = az - hz[k2];
+            let dx = ax - hx[k2] - ox, dy = ay - hy[k2] - oy, dz = az - hz[k2] - oz;
             let sx = dy * vZ - dz * vY, sy = dz * vX - dx * vZ, sz = dx * vY - dy * vX;
             const l = Math.hypot(sx, sy, sz), w = l > 1e-6 ? (r * (state.solid ? 0.55 : 0.85 + 0.75 * hot) * (1 - i / TRAIL)) / l : 0;
             sx *= w; sy *= w; sz *= w;
@@ -157,7 +169,8 @@ export function createBall(scene, fenceDistance) {
       const ang = Math.atan2(L.x, -L.z), fairSide = L.z < 0 && Math.abs(ang) < Math.PI / 4;
       const inPark = fairSide ? Math.hypot(L.x, L.z) < fenceDistance(ang) - 1 : Math.abs(L.x) < parkHalfWidth(L.z) - 1 && L.z < 50;
       if (!inPark) L.active = false;
-      const showL = L.active && L.t > 0.12 && (L.t > 0.7 || inner.visible);
+      const near = Math.hypot(camera.position.x - L.x, camera.position.y, camera.position.z - L.z) < 26; // under the lens the marker would fill a corner of the screen
+      const showL = L.active && !near && L.t > 0.12 && (L.t > 0.7 || inner.visible);
       inner.visible = outer.visible = showL;
       if (showL) {
         const k = clamp(camera.position.distanceTo(inner.position) / 130, 0.8, 2.2);

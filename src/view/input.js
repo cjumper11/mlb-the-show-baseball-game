@@ -1,6 +1,9 @@
 // Mouse and keyboard to game.input. Only the canvas receives aiming and swing clicks, so the HUD can never swing the bat.
+/** After a pitch is taken a press is a late swing for a moment, and from then on it means get on with it. After a swing the first presses are strays, and the verdict is still being read. */
+export const strayPress = (s, answered) => s.phaseT < (s.swing || answered ? 0.7 : 0.36);
+
 export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, onMeter, onTouch, onHurry, pitchTypes }) {
-  let game = null, enabled = false, nx = 0, ny = 0, moved = false;
+  let answered = null, game = null, enabled = false, nx = 0, ny = 0, moved = false;
   const p = { x: 0, y: 0 };
   // A finger drags the aim from wherever it lands, so it never covers the spot being aimed at.
   const finger = { id: null, x: 0, y: 0 }, spot = { bat: { x: 0, y: 2.5 }, pitch: { x: 0, y: 2.5 } }, a = { x: 0, y: 0 }, b = { x: 0, y: 0 };
@@ -37,8 +40,11 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
   const ageOf = (stamp) => (stamp > 0 && frameAt > 0 ? (stamp - frameAt) / 1000 - frameLag : 0);
   function act(kind, stamp) {
     const s = game.state;
-    if (s.phase === 'result' && s.userRole === 'bat' && (game.input.swing(kind) || s.phaseT < 0.7)) return;
-    if (s.phase === 'result' || s.phase === 'halfBreak') { if (s.phaseT > 0.4) onSkip(); return; }
+    if (s.phase === 'result' && s.userRole === 'bat') {
+      if (game.input.swing(kind)) { answered = s.pitch; return; }
+      if (strayPress(s, answered === s.pitch)) return;
+    }
+    if (s.phase === 'result' || s.phase === 'halfBreak') { if (s.phaseT > 0.35) onSkip(); return; }
     if (s.phase === 'inPlay') { if (s.phaseT > 1.1) onHurry?.(); return; }
     if (s.userRole === 'bat') game.input.swing(kind, ageOf(stamp)); else if (kind === 'normal' || s.meter.active) { onMeter(); game.input.meterPress(ageOf(stamp)); }
   }

@@ -95,11 +95,13 @@ export function createFx(scene, reduced) {
       if (swoosh.visible) { swoosh.material.uniforms.o.value = swooshO; buildRibbon(); }
     },
     /** power 0..1; real time, so it plays through the freeze */
-    impact(x, y, z, power, ring = true) {
+    impact(x, y, z, power, ring = true, colour = '#ffe9a6') {
       if (reduced) return;
-      shockT = ring ? 0 : 1; shockS = 0.8 + power * 2.4; shock.position.set(x, y, z); shock.visible = ring;
+      shockT = ring ? 0 : 1; shockS = 0.8 + power * 2.4; shock.position.set(x, y, z); shock.visible = ring; ringM.color.set(colour);
       sm.uniforms.t.value = 0; sm.uniforms.n.value = 0.25 + power * 0.75; sm.uniforms.o.value.set(x, y, z); sparks.visible = true;
     },
+    /** Puts the flash, ring and sparks of this contact where bat and ball are drawn meeting. */
+    move(p) { flash.position.copy(p); shock.position.copy(p); sm.uniforms.o.value.copy(p); },
     puff(x, z, size = 1) { const p = puffs[next++ % puffs.length]; p.t = 0; p.k = size; p.s.position.set(x, 0.5, z); p.s.visible = true; },
     contact(x, y, z, q) { if (reduced) return; flashT = 0; flashS = 0.5 + q * 1.4; flash.position.set(x, y, z); flash.visible = true; },
     fireworks(color) { if (reduced) return; mat.uniforms.t.value = 0; mat.uniforms.cA.value.set(color).lerp(new THREE.Color('#ffffff'), 0.25); fire.visible = true; },
