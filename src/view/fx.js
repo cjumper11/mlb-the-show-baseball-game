@@ -37,27 +37,30 @@ export function createFx(scene, reduced) {
   const fire = new THREE.Points(g, mat); fire.frustumCulled = false; fire.visible = false; scene.add(fire);
 
   // bat trail: a ribbon through recent barrel positions, smoothed between frames
-  const RN = 10, SUB = 5, SEG = (RN - 1) * SUB + 1, hist = new Float32Array(RN * 6), ribbon = new Float32Array(SEG * 6), fadeA = new Float32Array(SEG * 2), ri = [];
-  for (let i = 0; i < SEG; i++) { const a = (1 - i / (SEG - 1)) ** 1.5; fadeA[i * 2] = a * 0.25; fadeA[i * 2 + 1] = a; if (i < SEG - 1) { const k = i * 2; ri.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } }
+  const RN = 10, SUB = 5, SEG = (RN - 1) * SUB + 1, hist = new Float32Array(RN * 6), ribbon = new Float32Array(SEG * 6), fadeA = new Float32Array(SEG * 2), across = new Float32Array(SEG * 2), age = new Float32Array(RN), ri = [];
+  for (let i = 0; i < SEG; i++) { across[i * 2 + 1] = 1; if (i < SEG - 1) { const k = i * 2; ri.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } }
   const rg = new THREE.BufferGeometry(), rp = new THREE.BufferAttribute(ribbon, 3).setUsage(THREE.DynamicDrawUsage);
-  rg.setAttribute('position', rp); rg.setAttribute('a', new THREE.BufferAttribute(fadeA, 1)); rg.setIndex(ri);
+  rg.setAttribute('position', rp); const fa = new THREE.BufferAttribute(fadeA, 1).setUsage(THREE.DynamicDrawUsage); rg.setAttribute('a', fa); rg.setAttribute('e', new THREE.BufferAttribute(across, 1)); rg.setIndex(ri);
   const swoosh = new THREE.Mesh(rg, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color('#fff') }, o: { value: 0 } },
-    vertexShader: 'attribute float a; varying float v; void main(){ v=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: 'varying float v; uniform vec3 c; uniform float o; void main(){ gl_FragColor=vec4(c,v*o);\n#include <colorspace_fragment>\n}',
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color('#fff') }, o: { value: 0 }, thin: { value: 0 } },
+    vertexShader: 'attribute float a,e; varying float v,w; void main(){ v=a; w=e; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    // brightest where the barrel is fastest, feathered at both edges; thin leaves just a wisp off the end of the bat
+    fragmentShader: 'varying float v,w; uniform vec3 c; uniform float o,thin; void main(){ float k=mix(.25+.75*w,pow(w,2.5),thin)*(1.-smoothstep(mix(.9,.7,thin),1.,w)); gl_FragColor=vec4(c,v*k*o);\n#include <colorspace_fragment>\n}',
   }));
   swoosh.frustumCulled = false; swoosh.visible = false; swoosh.renderOrder = 15; scene.add(swoosh);
-  let rn = 0, lastT = -1, swooshO = 0;
+  let rn = 0, lastT = -1, swooshO = 0, keep = 9;
   const at = (i, j) => hist[Math.max(0, Math.min(rn - 1, i)) * 6 + j];
   function buildRibbon() {
+    let tail = rn - 1; while (tail > 1 && age[0] - age[tail - 1] > keep) tail--; // only what the bat has just swept
     for (let s = 0; s < SEG; s++) {
-      const f = Math.min(s / SUB, rn - 1), i = Math.floor(f), u = f - i, u2 = u * u, u3 = u2 * u;
+      const f = (s / (SEG - 1)) * tail, i = Math.floor(f), u = f - i, u2 = u * u, u3 = u2 * u;
+      fadeA[s * 2] = fadeA[s * 2 + 1] = (1 - s / (SEG - 1)) ** 1.5;
       for (let j = 0; j < 6; j++) {
         const a = at(i - 1, j), b = at(i, j), c = at(i + 1, j), d = at(i + 2, j);
         ribbon[s * 6 + j] = 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (3 * b - a - 3 * c + d) * u3);
       }
     }
-    rp.needsUpdate = true;
+    rp.needsUpdate = fa.needsUpdate = true;
   }
 
   // impact: an expanding ring and a spray of sparks from the point of contact
@@ -79,14 +82,14 @@ export function createFx(scene, reduced) {
 
   return {
     /** barrel: {on,t,a,b} from the players. Colour tells early, late and on time apart at a glance. */
-    swing(barrel, colour, dt) {
+    swing(barrel, colour, dt, soft = false) { // soft: a faint blur that is gone almost at once, for the replay
       if (barrel.on) {
-        if (barrel.t < lastT || lastT < 0) { rn = 0; swoosh.material.uniforms.c.value.set(colour); }
+        if (barrel.t < lastT || lastT < 0) { rn = 0; swoosh.material.uniforms.c.value.set(colour); swoosh.material.uniforms.thin.value = soft ? 1 : 0; keep = soft ? 0.03 : 9; }
         if (barrel.t !== lastT) {
-          hist.copyWithin(6, 0, (RN - 1) * 6); rn = Math.min(RN, rn + 1);
+          hist.copyWithin(6, 0, (RN - 1) * 6); age.copyWithin(1, 0, RN - 1); age[0] = barrel.t; rn = Math.min(RN, rn + 1);
           for (let j = 0; j < 3; j++) { hist[j] = barrel.a[j]; hist[3 + j] = barrel.b[j]; }
         }
-        lastT = barrel.t; swooshO = 0.8;
+        lastT = barrel.t; swooshO = soft ? 0.6 * Math.max(0, 1 - Math.max(0, barrel.t - 0.2) / 0.1) : 0.8;
       } else { lastT = -1; swooshO = Math.max(0, swooshO - dt / 0.16); }
       swoosh.visible = swooshO > 0 && rn > 1;
       if (swoosh.visible) { swoosh.material.uniforms.o.value = swooshO; buildRibbon(); }

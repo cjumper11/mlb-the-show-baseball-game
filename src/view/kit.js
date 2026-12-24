@@ -55,7 +55,7 @@ const SHELL = 0.16; // helmets are lacquered
 const declare = `
 varying vec3 vB; varying vec3 vBN; varying vec2 vI;
 uniform vec3 uCol[${KINDS}]; uniform float uRough[${KINDS}]; uniform vec3 uTrim, uTrim2, uWordC, uWordO, uNumC, uNumO; uniform sampler2D uCloth, uWord;
-uniform float uFade, uHelmet, uPiping, uSeed, uDirt, uFine, uBeard;
+uniform float uFade, uHelmet, uPiping, uSeed, uDirt, uFine, uBeard, uSock;
 float bayer2(vec2 a){ a=floor(a); return fract(a.x/2.+a.y*a.y*.75); }
 float bayer4(vec2 a){ return bayer2(.5*a)*.25+bayer2(a); }
 float n31(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); vec4 h=vec4(0.,57.,113.,170.)+dot(i,vec3(1.,57.,113.));
@@ -76,22 +76,28 @@ if(kind==1){ cloth=1.;
     c=mix(c,uTrim,front*uPiping*band(ax,.078,.012));
     c=mix(c,uWordO,w.y); c=mix(c,uWordC,w.x); c=mix(c,uNumO,u.y); c=mix(c,uNumC,u.x); ro=mix(ro,.62,max(w.y,u.y));
     c*=1.-.22*near*band(ax,.56,.004)*step(p.y,4.35);
-  } else { c=mix(c,uTrim,smoothstep(.735,.745,arm)); c=mix(c,uTrim2,band(arm,.735,.011)*uPiping); c*=1.-.25*near*band(arm,.715,.004); }
+  } else { c=mix(c,uTrim,smoothstep(.76,.768,arm)); c=mix(c,uTrim2,band(arm,.76,.009)*uPiping); c*=1.-.25*near*band(arm,.742,.004); c*=1.-.6*smoothstep(.818,.838,arm); }
 }
 else if(kind==2){ cloth=1.; float t=3.06-p.y, cx=.3+t*.105; float side=step(0.,(ax-cx))*step(.35,abs(bn.x));
   c=mix(c,uTrim,side*band(p.z,.0,.034)*step(.02,t)); c*=1.-.2*near*side*band(p.z,.05,.004);
   float pk=step(0.,p.z)*step(.12,ax)*step(ax,.42); c*=1.-.3*near*pk*band(p.y,2.98,.005);
+  float sk=uSock*smoothstep(1.86,1.875,t); c=mix(c,uCol[7],sk); c*=1.-.35*uSock*band(t,1.862,.012); c*=1.-.16*sk*near*step(.5,fract(ax*46.));
   float d=n31(p*vec3(5.,3.,5.)+uSeed*40.), z=smoothstep(.9,1.5,t)*smoothstep(2.4,1.6,t)*step(p.z,.02)+.55*smoothstep(2.3,2.9,t)+.5*smoothstep(.6,.1,t)*step(.05,p.z);
   c=mix(c,vec3(.24,.135,.075),uDirt*z*smoothstep(.38,.78,d)); }
 else if(kind==3){ float lp=band(ax,.2,.03)+band(ax,.42,.03); c=mix(c,uCol[2]*.92,clamp(lp,0.,1.)); ro=mix(ro,.8,clamp(lp,0.,1.)); }
 else if(kind==0||kind==6||kind==13){ micro=1.; float pore=n31(p*70.); c*=.94+.12*mix(.5,pore,near);
   if(kind==0){
-    float m=length(vec2(h.x*.9,(h.y+.213)*2.6)); float lips=smoothstep(.066,.05,m)*step(h.z,-.24); c=mix(c,c*vec3(.86,.62,.6),lips*.8);
+    float my=h.y+.21-h.x*h.x*1.6, m=length(vec2(h.x,my*(my>0.?3.4:2.5))); float lips=smoothstep(.062,.044,m)*step(h.z,-.23); c=mix(c,c*vec3(.84,.64,.62),lips*.75);
+    c*=1.-.62*near*smoothstep(.0065,.002,abs(my))*smoothstep(.066,.05,abs(h.x))*step(h.z,-.2);
+    c*=1.-.55*near*smoothstep(.02,.009,length(vec2(abs(h.x)-.027,(h.z+.35)*.7)))*step(bn.y,-.25)*step(-.17,h.y);
     float brow=smoothstep(.02,.011,abs(h.y-.052-.02*sin((abs(h.x)-.04)*16.)))*smoothstep(.035,.05,abs(h.x))*smoothstep(.175,.155,abs(h.x))*step(h.z,-.18);
-    c=mix(c,uCol[14]*1.2,brow*(.55+.45*n31(p*vec3(160.,60.,60.))));
+    c=mix(c,uCol[14]*1.3,brow*(.5+.4*n31(p*vec3(160.,60.,60.))));
     float jaw=smoothstep(-.09,-.19,h.y+.12*smoothstep(-.1,.05,h.z))*smoothstep(-.44,-.36,h.y)*step(h.z,.06); jaw=max(jaw*(1.-smoothstep(.09,.07,m)*.8),band(h.y,-.166,.012)*step(abs(h.x),.07)*step(h.z,-.25)*.6);
-    c=mix(c,uCol[14]*1.1,jaw*uBeard*(.6+.4*n31(p*110.))); c*=mix(vec3(1.),vec3(1.05,.9,.88),smoothstep(.09,.03,length(vec2(abs(h.x)-.16,h.y+.08)))*.7);
-  } else if(kind==6){ cloth=step(.6,uHelmet*0.); }
+    c=mix(c,uCol[14]*1.1,jaw*uBeard*(.6+.4*n31(p*110.))); c*=mix(vec3(1.),vec3(1.05,.9,.88),smoothstep(.09,.03,length(vec2(abs(h.x)-.16,h.y+.08)))*.32);
+    c*=1.-.12*smoothstep(.05,.02,length(vec2((abs(h.x)-.104)*.7,h.y+.052))); // under the eyes
+  } else if(kind==6){ float slv=smoothstep(.02,.08,distance(uCol[6],uCol[0])); // a knitted undershirt, or a bare arm
+    c*=mix(.52,1.,smoothstep(.83,1.02,arm)); // shaded by the cuff above it
+    if(slv>.5){ cloth=.75; micro=0.; ro=.8; float cr=n31(vec3(arm*13.+p.z*5.,p.y*2.2,p.z*3.)); c*=.86+.24*cr; c*=1.-.3*near*band(arm,1.86,.006); c*=.96+.08*step(.5,fract(arm*60.)); } }
   if(kind==13&&uCol[13].b>.5*uCol[13].r+.35){ micro=0.; cloth=.6; ro=.55; }
 }
 else if(kind==7){ if(uHelmet>.5){ ro=${SHELL}; } else { cloth=.7; float a=atan(h.x,h.z-.03); c*=1.-.28*near*(1.-smoothstep(.0,.03,abs(fract(a/1.0472)-.5)*.6)); }
@@ -101,7 +107,10 @@ else if(kind==9){ micro=1.6; float g=n31(p*26.); c*=.72+.5*g; ro+=.12*(g-.5); }
 else if(kind==11){ float g=n31(vec3(p.x*40.,p.y*1.6,p.z*40.)), r=n31(vec3(p.x*110.,p.y*5.,p.z*110.)); c*=.74+.36*g+.18*r; float lb=band(p.y,1.52,.085)*step(p.z,.0); c=mix(c,c*.35,lb*band(length(vec2(p.x*1.4,p.y-1.52)),.075,.008)); c=mix(c,c*.4,band(p.y,1.3,.006)+band(p.y,1.75,.006)); }
 else if(kind==12){ float s=fract(p.y*13.+atan(p.x,p.z)*.159); c*=.55+.6*smoothstep(.0,.25,s); }
 else if(kind==14){ c*=.6+.8*n31(p*vec3(90.,24.,90.)); }
-else if(kind==15){ vec2 e=vec2(abs(h.x)-.104,h.y+.016); float r=length(e); c=mix(vec3(.78,.75,.72),vec3(.16,.09,.05),smoothstep(.0215,.0195,r)); c=mix(c,vec3(.01),smoothstep(.0105,.009,r)); c=mix(c,uCol[0]*.62,smoothstep(.004,.010,e.y)+smoothstep(-.017,-.022,e.y)); ro=mix(ro,.55,step(.007,e.y)); }
+else if(kind==15){ vec2 e=vec2(abs(h.x)-.104,h.y+.016); float r=length(e); float w=1.-e.x*e.x*340., hi=.0135*w-.001, lo=-.0165*w; vec3 iris=mix(vec3(.17,.10,.055),vec3(.10,.13,.15),step(.72,fract(uSeed*7.3)));
+  c=mix(vec3(.74,.70,.67),iris*(.75+.5*smoothstep(.008,.018,r)),smoothstep(.0215,.019,r)); c=mix(c,iris*.35,band(r,.0195,.0014)); c=mix(c,vec3(.01),smoothstep(.0098,.0082,r)); c*=mix(.5,1.,smoothstep(hi,hi-.011,e.y));
+  c=mix(c,vec3(1.),.85*smoothstep(.0052,.0034,length(e-vec2(-.007,.0065)))); // a floodlight in the eye
+  float lid=max(smoothstep(hi-.001,hi+.0015,e.y),smoothstep(lo+.001,lo-.0015,e.y)); c=mix(c,uCol[0]*vec3(.84,.74,.70),lid); c*=1.-.72*smoothstep(.0035,.0012,abs(e.y-hi)); ro=mix(ro,.5,lid); }
 else if(kind==4){ float ty=p.y+.243; float l=step(ax,.67)*step(.57,ax)*step(-.33,p.z)*step(p.z,-.06)*step(.15,ty); c=mix(c,uTrim2,l*smoothstep(.55,.7,abs(fract(p.z*17.)-.5)*2.)); c=mix(c,uTrim2,band(p.z+ty*.6,.12,.02)*step(.05,ty)*step(ty,.2)); }
 else if(kind==16){ float q=band(fract(p.y*4.2),.5,.035); c*=1.-.45*q; c=mix(c,uTrim,band(ax,.36,.012)*step(3.4,p.y)*step(p.y,4.9)); }
 else if(kind==17){ me=.6; } else if(kind==19){ me=.9; }
@@ -112,16 +121,17 @@ diffuseColor.rgb=c;`;
 export function playerMaterial() {
   const u = {
     uCol: { value: Array.from({ length: KINDS }, () => new THREE.Color()) }, uRough: { value: ROUGH }, uCloth: { value: clothDetail() }, uWord: { value: null },
-    uFade: { value: 1 }, uHelmet: { value: 0 }, uPiping: { value: 1 }, uSeed: { value: 0 }, uDirt: { value: 0.4 }, uFine: { value: 1 }, uBeard: { value: 0 }, uGirth: { value: new THREE.Vector2() },
+    uFade: { value: 1 }, uHelmet: { value: 0 }, uPiping: { value: 1 }, uSeed: { value: 0 }, uDirt: { value: 0.4 }, uFine: { value: 1 }, uBeard: { value: 0 }, uSock: { value: 0 }, uGirth: { value: new THREE.Vector2() },
   };
   for (const k of ['uTrim', 'uTrim2', 'uWordC', 'uWordO', 'uNumC', 'uNumO']) u[k] = { value: new THREE.Color() };
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aInfo; varying vec3 vB; varying vec3 vBN; varying vec2 vI; uniform vec2 uGirth;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aInfo; varying vec3 vB; varying vec3 vBN; varying vec2 vI; uniform vec2 uGirth; uniform float uSock;')
       .replace('#include <begin_vertex>', `vB=position; vBN=normal; vI=aInfo; vec3 transformed=position;
-        if(aInfo.x>.5&&aInfo.x<3.5||aInfo.x>5.5&&aInfo.x<6.5||aInfo.x>18.5){ float b=smoothstep(4.7,3.7,position.y)*smoothstep(2.7,3.3,position.y)*step(abs(position.x),.72)*(position.z<0.?1.:.35); transformed+=normal*(uGirth.x+uGirth.y*b); }`);
+        if(aInfo.x>.5&&aInfo.x<3.5||aInfo.x>5.5&&aInfo.x<6.5||aInfo.x>18.5){ float b=smoothstep(4.7,3.7,position.y)*smoothstep(2.7,3.3,position.y)*step(abs(position.x),.72)*(position.z<0.?1.:.35); transformed+=normal*(uGirth.x+uGirth.y*b); }
+        if(uSock>.5&&aInfo.x>1.5&&aInfo.x<2.5) transformed-=normal*.05*smoothstep(1.26,1.12,position.y);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + declare)
       .replace('#include <color_fragment>', `if(uFade<.99 && bayer4(gl_FragCoord.xy)>=uFade) discard;\n${shade}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(ro,.05,1.);')
@@ -141,7 +151,7 @@ export function playerMaterial() {
       .replace('#include <aomap_fragment>', `
         reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao*ao; reflectedLight.directDiffuse*=mix(1.,ao,.45); reflectedLight.directSpecular*=ao;
         { float fr=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.); reflectedLight.directDiffuse+=diffuseColor.rgb*fr*.16*cloth*ao;
-          if(kind==0||kind==6) reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.10,.03,.015)*ao; }`);
+          if(kind==0||kind==6&&cloth<.1) reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.10,.03,.015)*ao; }`);
   };
   m.customProgramCacheKey = () => 'player';
   return m;

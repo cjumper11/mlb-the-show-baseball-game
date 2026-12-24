@@ -19,7 +19,7 @@ class Rec {
   }
   reset() {
     this.fresh = true; this.action = ''; this.role = ''; this.lastT = 0; this.blend = 1; this.dur = 0.15; this.phase = 0; this.runW = 0; this.speed = 0;
-    this.face = 0; this.fadeIn = 1; this.track = 0; this.load = 0; this.seen = 0; this.px = this.pz = this.pt = 0; this.wx = this.wz = 0; this.kindOf = '';
+    this.face = 0; this.fadeIn = 1; this.track = 0; this.load = 0; this.seen = 0; this.px = this.pz = this.pt = 0; this.wx = this.wz = 0; this.kindOf = ''; this.took = false;
   }
 }
 
@@ -73,7 +73,8 @@ export function createPlayers(scene) {
           r.px = a.x; r.pz = a.z; r.pt = a.actionT; r.face = a.facing; r.pa = a.action;
         }
         r.seen = frame;
-        const role = a.role, kind = role === 'batter' ? 'bat' : role === 'runner' ? 'run' : role === 'C' ? 'catcher' : 'field';
+        const role = a.role, justHit = role === 'runner' && r.kindOf === 'bat' && r.num === a.number && (state.phase === 'inPlay' || state.phase === 'result'); // same man until the play is over, so the bat he drops stays put
+        const kind = role === 'batter' || justHit ? 'bat' : role === 'runner' ? 'run' : role === 'C' ? 'catcher' : 'field';
         if (r.kindOf !== kind || r.num !== a.number) { r.kindOf = kind; r.num = a.number; r.fig.dress(state.teams[a.team], a.team === 'home', a.number, kind, a.id, a.hand === 'L'); }
 
         // position, snapping when the game relocates someone
@@ -157,7 +158,7 @@ export function createPlayers(scene) {
         if (fade < 0.02) r.fig.hide();
         else {
           r.fig.detail((zoom * r.fig.grow) / Math.hypot(cam.x - x, cam.y - 3, cam.z - z), opts.fine, kind === 'bat' && isBuilt('bat', 0) ? opts.most : 1);
-          r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate');
+          r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate', dt);
           if (fade > 0.5) {
             const g = r.fig.ground, k = r.fig.scale; patch(g[0], moundHeight(g[0], g[2]) + 0.045, g[2], (opts.real ? 4.2 : 6) * k);
             for (let j = 3; j < 9; j += 3) { const lift = g[j + 1] - moundHeight(g[j], g[j + 2]); if (lift < 0.7) patch(g[j], moundHeight(g[j], g[j + 2]) + 0.05, g[j + 2] + 0.1, (1.5 - lift) * k); }
@@ -166,8 +167,10 @@ export function createPlayers(scene) {
         // ball in possession: moving with a defender at chest height
         if ((state.phase === 'inPlay' || state.phase === 'result') && ball.visible && fade > 0.1 && (kind === 'field' || kind === 'catcher')) {
           const own = a.action === 'throw' && t < 0.29; // wound up to throw, so the ball is his until the release
+          const q0 = r.fig.glove, gap = Math.hypot(ball.x - x, ball.z - z);
+          r.took = a.action === 'field' && gap < 3.2 && ball.y < 4 && (r.took || Math.hypot(ball.x - q0[0], ball.y - q0[1], ball.z - q0[2]) < 1.15); // scooped: it stays in the glove as he comes up
           const near = Math.abs(ball.x - x) + Math.abs(ball.z - z) < (own ? 4 : 2.6) && ball.y > (own ? 0 : 0.8) && ball.y < 7;
-          if (near && (own || Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16)) {
+          if (r.took || near && (own || Math.abs(ball.sx - dx) + Math.abs(ball.sy) + Math.abs(ball.sz - dz) < 0.16)) {
             const q = a.action === 'throw' && t > 0.07 ? r.fig.hand : r.fig.glove;
             held.on = true; held.x = q[0]; held.y = q[1]; held.z = q[2];
           }

@@ -56,13 +56,14 @@ export class Figure {
     this.hand = v3(); this.glove = v3(); this.batIn = v3(); this.batOut = v3(); // world space
     this.ground = new Float32Array(9); // pelvis and both feet, for contact shade
     this.seed = 0;
+    this.drop = { t: -1, x: 0, y: 0, z: 0, az: 0, el: 0, side: 1 }; this.held = false; // the bat after he lets go of it
   }
 
   /** kind: 'field' | 'bat' | 'run' | 'catcher' */
   dress(team, isHome, number, kind, id, lefty) {
     const key = `${team.abbr}|${number}|${kind}|${id}|${lefty}`;
     if (this.kit === key) return;
-    this.kit = key; this.kind = kind; this.lefty = lefty; this.lod = -1;
+    this.kit = key; this.kind = kind; this.drop.t = -1; this.held = false; this.lefty = lefty; this.lod = -1;
     let h = 7; for (const ch of String(id) + number) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     this.seed = (h % 97) / 97;
     const u = this.u, set = (k, c) => u.uCol.value[k].set(c), skin = SKIN[h % SKIN.length], hair = HAIR[(h >>> 3) % 4], bats = kind === 'bat';
@@ -75,9 +76,9 @@ export class Figure {
     u.uNumC.value.set(isHome ? team.primary : '#eeeae0'); u.uNumO.value.set(isHome ? '#f0ede2' : mixDark(team.primary, 0.35));
     const words = String(team.name ?? team.abbr).split(' ');
     u.uWord.value = lettering(words[words.length - 1], number ?? ''); u.uHelmet.value = kind === 'field' ? 0 : 1; u.uPiping.value = isHome ? 1 : 0.85; u.uSeed.value = this.seed;
-    u.uDirt.value = kind === 'catcher' ? 0.8 : ((h >>> 7) % 10) / 14; u.uBeard.value = [0.12, 0.85, 0.3, 0, 0.55][(h >>> 5) % 5];
-    const g = (h >>> 9) % 5; u.uGirth.value.set([-0.012, 0, 0.012, 0.022, 0.004][g], [0, 0.015, 0.06, 0.11, 0.03][g] + (kind === 'catcher' ? 0.03 : 0));
-    this.size = 0.965 + ((h >>> 5) % 60) / 1000 + (kind === 'catcher' ? -0.015 : 0);
+    u.uDirt.value = kind === 'catcher' ? 0.8 : ((h >>> 7) % 10) / 14; u.uBeard.value = [0.12, 0.85, 0.3, 0, 0.55][(h >>> 5) % 5]; u.uSock.value = kind !== 'catcher' && (h >>> 8) % 5 < 2 ? 1 : 0; // some wear their socks high
+    const g = (h >>> 9) % 5; u.uGirth.value.set([-0.02, 0, 0.014, 0.028, 0.004][g], [0, 0.015, 0.06, 0.13, 0.03][g] + (kind === 'catcher' ? 0.03 : 0));
+    this.size = (kind === 'field' ? 0.945 + ((h >>> 5) % 60) / 620 : 0.965 + ((h >>> 5) % 60) / 1000) + (kind === 'catcher' ? -0.015 : 0);
   }
   /** px: height of the player on screen. fine: 0 = no cloth detail. */
   detail(px, fine, most) {
@@ -87,7 +88,7 @@ export class Figure {
   }
   setFade(f) { this.fade = f; this.u.uFade.value = f; this.mesh.castShadow = f > 0.5; }
   dispose() { this.mesh.removeFromParent(); this.mat.dispose(); this.skel.boneTexture.dispose(); }
-  hide() { this.active = false; this.mesh.visible = false; }
+  hide() { this.active = false; this.drop.t = -1; this.held = false; this.mesh.visible = false; }
 
   // local canonical point / direction -> world
   wp(p, o) { const k = this.scale, lx = p[0] * this.s * k, lz = p[2] * k; o[0] = this.x + lx * this.cos - lz * this.sin; o[1] = this.y + p[1] * k; o[2] = this.z + lx * this.sin + lz * this.cos; }
@@ -119,7 +120,21 @@ export class Figure {
     this.skel.boneTexture.needsUpdate = true;
   }
 
-  solve(v, x, y, z, facing, hand, showBat) {
+  /** Where the bat is t seconds after he lets it go: it tips over, lands and rolls to a stop. */
+  fall(dt) {
+    const d = this.drop, w = B.bat * 12, k = this.scale;
+    if (d.t < 0) {
+      const a = this.batIn, b = this.batOut, l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1, x = (b[0] - a[0]) / l, y = (b[1] - a[1]) / l, z = (b[2] - a[2]) / l;
+      d.x = a[0] + x * 0.2 * k; d.y = a[1] + y * 0.2 * k; d.z = a[2] + z * 0.2 * k; d.az = Math.atan2(x, z); d.el = Math.asin(clamp(y, -1, 1)); d.side = this.s; d.t = 0;
+    }
+    d.t += dt;
+    const floor = 0.11, vy = 1.5, T = (vy + Math.sqrt(vy * vy + 64 * Math.max(0.2, d.y - floor))) / 32, u = Math.min(1, d.t / T), after = Math.max(0, d.t - T), roll = 1 - Math.exp(-after * 3.2);
+    const go = Math.min(d.t, T) * 3.4 + roll * 0.7, hop = after > 0 && after < 0.26 ? 2.6 * after - 10 * after * after : 0, el = d.el * (1 - u * u) + hop * 0.5, az = d.az + d.side * (u * 1.5 + roll * 0.5);
+    const cx = d.x - d.side * go * 0.75, cz = d.z + go * 0.65, cy = Math.max(floor, d.y + vy * d.t - 16 * d.t * d.t) + Math.max(0, hop), h = Math.cos(el), dx = Math.sin(az) * h, dy = Math.sin(el), dz = Math.cos(az) * h;
+    frame(W, w, dx, dy, dz, -dy * Math.sin(az), h, -dy * Math.cos(az));
+    W[w + 9] = cx - dx * 1.7 * k; W[w + 10] = Math.max(floor * 0.7, cy - dy * 1.7 * k); W[w + 11] = cz - dz * 1.7 * k;
+  }
+  solve(v, x, y, z, facing, hand, showBat, since = 0) {
     this.active = true; this.mesh.visible = true;
     this.x = x; this.y = y; this.z = z; this.s = hand === 'L' ? -1 : 1; this.cos = Math.cos(facing); this.sin = Math.sin(facing);
     const mir = hand === 'L'; this.gloveRight = mir;
@@ -228,10 +243,12 @@ export class Figure {
     }
     const w = B.bat * 12;
     if (showBat) {
+      this.held = true; this.drop.t = -1;
       G[0] = v[I.lhx] - gx; G[1] = v[I.lhy] - gy; G[2] = v[I.lhz] - gz; this.bone(B.bat, G, bx, by, bz, by, bz + 0.01, bx);
       for (let j = 0; j < 3; j++) { this.batIn[j] = W[w + 9 + j] + W[w + 3 + j] * 1.5 * this.scale; this.batOut[j] = W[w + 9 + j] + W[w + 3 + j] * 2.75 * this.scale; }
-    } else for (let j = 0; j < 9; j++) W[w + j] = 0; // no bat: collapsed to a point inside the body
-    if (!showBat) for (let j = 0; j < 3; j++) W[w + 9 + j] = W[B.belly * 12 + 9 + j];
+    } else if (this.held && this.drop.t < 6) this.fall(since);
+    else { for (let j = 0; j < 9; j++) W[w + j] = 0; // no bat: collapsed to a point inside the body
+      for (let j = 0; j < 3; j++) W[w + 9 + j] = W[B.belly * 12 + 9 + j]; }
     this.write();
     G[0] = px; G[1] = py; G[2] = pz; this.wp(G, T); this.ground[0] = T[0]; this.ground[1] = T[1]; this.ground[2] = T[2];
     this.mesh.boundingSphere.center.set(T[0], T[1], T[2]);

@@ -21,7 +21,7 @@ export function createPace() {
   let avg = 1 / 60, slow = 0, quick = 0, wait = SETTLE, trial = null, first = 0, downs = 0, locked = false;
   const moved = (dir) => { trial = { dir, was: avg, t: 0 }; slow = quick = 0; wait = SETTLE; };
   return {
-    get locked() { return locked; },
+    get locked() { return locked; }, get keen() { return quick > 1.5; }, // likely to climb soon
     reset() { avg = 1 / 60; slow = quick = 0; wait = SETTLE; trial = null; first = downs = 0; locked = false; },
     /** canClimb: is there a rung above that has not already failed. bold: would that rung rebuild shaders. */
     step(dt, rest, canClimb, bold, canDrop = true) {
@@ -48,9 +48,9 @@ export function createPace() {
 }
 
 /** parts: field, stadium, lighting and players, filled in once the park has been built. */
-export function createQuality(renderer, parts) {
+export function createQuality(renderer, parts, camera) {
   const small = window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900, start = small ? 1 : 2, pace = createPace();
-  let mode = storage.get('quality', 'auto'), ratio = 1, w = 1, h = 1, top = RUNGS.length - 1, shown = '';
+  let mode = storage.get('quality', 'auto'), ratio = 1, w = 1, h = 1, top = RUNGS.length - 1, shown = '', built = -1;
   let rung = Math.max(1, Math.min(top, +storage.get('autoRung', start) || start)); // pick up where this device settled last time
   if (!['auto', 'low', 'high'].includes(mode)) mode = 'auto';
   const dpr = () => window.devicePixelRatio || 1;
@@ -74,7 +74,9 @@ export function createQuality(renderer, parts) {
     /** rest: 0 while the ball is live, 1 between pitches, 2 in a break, when a short hitch passes unnoticed */
     frame(dt, rest) {
       if (mode !== 'auto') return;
-      const up = next(1), { move, failed } = pace.step(dt, rest, up !== rung, RUNGS[up][0] !== RUNGS[rung][0], next(-1) !== rung);
+      const up = next(1), to = LEVEL[RUNGS[up][0]].shadows, build = to.length !== level().shadows.length && to.length > 0;
+      if (build && built !== up && rest && pace.keen && parts.lighting && parts.lighting.rehearse(to, camera)) built = up;
+      const { move, failed } = pace.step(dt, rest, up !== rung && (!build || built === up), RUNGS[up][0] !== RUNGS[rung][0], next(-1) !== rung);
       if (!move) return;
       if (move === 2) rung = Math.max(rung, start); else { const to = next(move); if (failed) top = to; rung = to; }
       storage.set('autoRung', Math.max(rung, 1)); apply();

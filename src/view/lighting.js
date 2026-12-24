@@ -26,7 +26,7 @@ export function createLighting(renderer, scene) {
     scene.add(l, l.target); return l;
   });
   renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-  const X = new THREE.Vector3(), Y = new THREE.Vector3(), P = new THREE.Vector3(); let half = 0, live = 0;
+  const X = new THREE.Vector3(), Y = new THREE.Vector3(), P = new THREE.Vector3(); let half = 0, live = 0, plan = null;
   return {
     lights,
     /** sizes: shadow map size per light, 0 = no shadow. Changing the number of casters recompiles shaders. */
@@ -39,6 +39,22 @@ export function createLighting(renderer, scene) {
       renderer.shadowMap.enabled = live > 0; half = 0;
     },
     get shadows() { return live > 0; },
+    /** Builds the shaders another set of shadows would need, one per call, so switching to it later costs nothing. True when done. */
+    rehearse(sizes, camera) {
+      const key = sizes.map((n) => +(n > 0)).join('');
+      if (!plan || plan.key !== key) { const seen = new Set(), list = []; scene.traverse((o) => { const m = o.material; if (m && !Array.isArray(m) && m.lights !== false && !seen.has(m) && m.isMeshStandardMaterial) { seen.add(m); list.push(o); } }); plan = { key, list, i: 0, j: 0, known: new Set(renderer.info.programs) }; }
+      if (plan.i < plan.list.length) {
+        const cast = lights.map((l) => l.castShadow), on = renderer.shadowMap.enabled, before = renderer.info.programs.length;
+        lights.forEach((l, i) => { l.castShadow = (sizes[i] ?? 0) > 0; }); renderer.shadowMap.enabled = sizes.some((n) => n > 0);
+        while (plan.i < plan.list.length && renderer.info.programs.length === before) { const o = plan.list[plan.i++], kids = o.children; o.children = []; renderer.compile(o, camera, scene); o.children = kids; }
+        lights.forEach((l, i) => { l.castShadow = cast[i]; }); renderer.shadowMap.enabled = on;
+        return false;
+      }
+      plan.fresh ??= renderer.info.programs.filter((p) => !plan.known.has(p));
+      const p = plan.fresh[plan.j]; if (!p) return true;
+      if (p.isReady()) { p.getUniforms(); p.getAttributes(); plan.j++; }
+      return false;
+    },
     /** Keep the shadow maps on the part of the park being watched: centre on the ground and half-width in feet. */
     aim(x, z, r) {
       if (!live) return;

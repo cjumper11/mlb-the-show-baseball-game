@@ -1,7 +1,7 @@
 // The ball is the most important thing on screen: unlit white, a dark rim, a soft halo, a short trail and a shadow.
 import * as THREE from 'three';
 import { softDot, canvasTexture } from './textures.js';
-import { clamp, damp, lerp } from './util.js';
+import { clamp, damp, lerp, smooth } from './util.js';
 import { moundHeight } from './field.js';
 import { parkHalfWidth } from './stadium.js';
 
@@ -130,6 +130,7 @@ export function createBall(scene, fenceDistance) {
         const g = moundHeight(x, z), hgt = Math.max(0, y - g);
         shadow.visible = Math.hypot(x, z) < 420;
         shadow.position.set(x, g + 0.06, z); shadow.scale.setScalar(r * 3.2 + hgt * 0.035); shadow.material.opacity = 0.75 / (1 + hgt * 0.018);
+        if (state.solid) trail.material.uniforms.o.value = 0.26 + 0.3 * smooth(30, 120, d); // close to the lens a bright streak would look solid
         if (trail.visible) {
           const vX = camera.position.x - x, vY = camera.position.y - y, vZ = camera.position.z - z;
           for (let i = 0; i < TRAIL; i++) {
@@ -138,7 +139,7 @@ export function createBall(scene, fenceDistance) {
             const k2 = (head - Math.min(n + 1, len - 1) + TRAIL * 2) % TRAIL;
             let dx = ax - hx[k2], dy = ay - hy[k2], dz = az - hz[k2];
             let sx = dy * vZ - dz * vY, sy = dz * vX - dx * vZ, sz = dx * vY - dy * vX;
-            const l = Math.hypot(sx, sy, sz), w = l > 1e-6 ? (r * (0.85 + 0.75 * hot) * (1 - i / TRAIL)) / l : 0;
+            const l = Math.hypot(sx, sy, sz), w = l > 1e-6 ? (r * (state.solid ? 0.55 : 0.85 + 0.75 * hot) * (1 - i / TRAIL)) / l : 0;
             sx *= w; sy *= w; sz *= w;
             const q = i * 6;
             pos[q] = ax + sx; pos[q + 1] = ay + sy; pos[q + 2] = az + sz; pos[q + 3] = ax - sx; pos[q + 4] = ay - sy; pos[q + 5] = az - sz;

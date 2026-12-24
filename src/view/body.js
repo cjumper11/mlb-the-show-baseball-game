@@ -60,11 +60,10 @@ export const GRIP = [-0.118, 0.32];
 
 const head = [
   blob('head', hd(0, 0.1, 0.045), 0.3, { sq: [0.9, 0.98, 1.1] }), blob('head', hd(0, -0.09, -0.09), 0.25, { sq: [0.86, 1.08, 0.86], k: 0.12 }),
-  ...both(cap('head', hd(0.165, -0.17, -0.02), hd(0.05, -0.335, -0.215), 0.075, 0.062, { k: 0.1 }), blob('head', hd(0.145, -0.075, -0.2), 0.072, { k: 0.09 })),
-  blob('head', hd(0, -0.345, -0.235), 0.058, { k: 0.07 }), cap('head', hd(-0.13, 0.052, -0.262), hd(0.13, 0.052, -0.262), 0.042, 0.042, { k: 0.06 }),
+  ...both(cap('head', hd(0.162, -0.165, -0.02), hd(0.045, -0.312, -0.215), 0.072, 0.058, { k: 0.11 }), blob('head', hd(0.145, -0.075, -0.2), 0.072, { k: 0.09 })),
+  blob('head', hd(0, -0.322, -0.24), 0.05, { k: 0.08 }), cap('head', hd(-0.13, 0.052, -0.262), hd(0.13, 0.052, -0.262), 0.042, 0.042, { k: 0.06 }),
   cap('head', hd(0, 0.02, -0.292), hd(0, -0.105, -0.372), 0.026, 0.04, { k: 0.045 }), ...both(blob('head', hd(0.04, -0.118, -0.33), 0.028, { k: 0.03 })),
-  blob('head', hd(0, -0.21, -0.225), 0.09, { sq: [1.05, 0.85, 0.95], k: 0.06 }), cap('head', hd(-0.05, -0.196, -0.292), hd(0.05, -0.196, -0.292), 0.013, 0.013, { k: 0.035 }), cap('head', hd(-0.036, -0.232, -0.288), hd(0.036, -0.232, -0.288), 0.017, 0.017, { k: 0.035 }),
-  cap('head', hd(-0.062, -0.213, -0.312), hd(0.062, -0.213, -0.312), 0.006, 0.006, { cut: true, k: 0.02 }),
+  blob('head', hd(0, -0.2, -0.215), 0.088, { sq: [1.1, 0.9, 0.95], k: 0.08 }), cap('head', hd(-0.044, -0.194, -0.288), hd(0.044, -0.194, -0.288), 0.011, 0.011, { k: 0.04 }), cap('head', hd(-0.03, -0.226, -0.284), hd(0.03, -0.226, -0.284), 0.014, 0.014, { k: 0.04 }),
   ...both(blob('head', hd(0.107, -0.016, -0.345), 0.05, { cut: true, k: 0.06, sq: [1.1, 0.62, 1] }), blob('head', hd(0.268, -0.02, 0.05), 0.09, { sq: [0.34, 1.05, 0.66], k: 0.03 }), blob('head', hd(0.3, -0.015, 0.03), 0.045, { sq: [0.5, 1, 0.7], cut: true, k: 0.02 })),
   cap('neck', [0, 4.98, 0.06], [0, 5.5, -0.03], 0.205, 0.163, { sq: [1, 1, 1.05], k: 0.1 }),
 ];
@@ -128,7 +127,7 @@ const mittLace = [G([-0.17, 0.69, 0.18], [-0.225, 0.69, 0.42], 0.016, 0.016), G(
   ...[0.13, 0.03, -0.075].map((z) => G([-0.02, 0.72, z * 1.22], [-0.02, 0.73, (z - 0.1) * 1.22], 0.02, 0.02))];
 
 // catcher's gear
-const protector = torso.map((p) => ({ ...p, ra: p.ra + 0.085, rb: p.rb + 0.085 }));
+const protector = [...torso.map((p) => ({ ...p, ra: p.ra + 0.085, rb: p.rb + 0.085 })), cap('pelvis', [0, 3.05, 0], [0, 3.36, 0], 0.625, 0.63, { sq: [1, 1, 0.77], k: 0.12 })];
 const plate = [...both(cap('shinR', at(K, [0.05, -1, -0.5], 0.1), at(K, [0.105, -1, -0.12], 1.3), 0.17, 0.12, { sq: [1.15, 1, 0.8], k: 0.08 }), blob('kneeR', at(K, [0, 0, -1], 0.13), 0.185, { sq: [1.05, 1.1, 0.7], k: 0.08 }), cap('footR', ft(0, 0.36, -0.12), ft(0, 0.26, -0.24), 0.11, 0.1, { sq: [1, 1, 0.6], k: 0.06 }))];
 
 /** Everything a player can wear. cell = [near, mid, far] mesh spacing in feet; 0 leaves the part out. */
@@ -136,35 +135,37 @@ const plate = [...both(cap('shinR', at(K, [0.05, -1, -0.5], 0.1), at(K, [0.105, 
 const T2 = (a, b, k) => Math.max(a, b) + Math.max(k - Math.abs(a - b), 0) ** 2 / (4 * k);
 const soft = (k) => (...v) => v.reduce((a, b) => T2(a, b, k));
 const T = soft(0.03), Tf = soft(0.012);
-const PARTS = {
-  jersey: { region: R.jersey, sharp: 11, cell: [0.047, 0.08, 0.17], prims: jersey, clip: (x, y, z, d) => {
+const jerseyClip = (x, y, z, d) => {
     const arm = (Math.abs(x) - S[0]) * ca - (y - S[1]) * sa;
-    return T(d - jerseyFold(x, y, z) * Math.min(1, Math.max(0, (y - 3.36) * 5)) + 0.05 * bump(y, 3.34, 0.12), 3.32 - y, arm - 0.84 + 0.03 * Math.sin(z * 9), y < 4.8 ? -1 : 0.222 - Math.hypot(x, (z - 0.005) * 0.92)); // open neck, cuffs
-  } },
+    return T(d - jerseyFold(x, y, z) * Math.min(1, Math.max(0, (y - 3.36) * 5)) + 0.085 * bump(y, 3.33, 0.17), 3.3 - y, arm - 0.84 + 0.03 * Math.sin(z * 9), y < 4.8 ? -1 : 0.222 - Math.hypot(x, (z - 0.005) * 0.92)); // open neck, cuffs
+  };
+const PARTS = {
+  jersey: { region: R.jersey, sharp: 11, cell: [0.047, 0.08, 0.17], prims: jersey, clip: jerseyClip },
+  top: { region: R.jersey, sharp: 11, cell: [0.047, 0.068, 0.17], prims: jersey, clip: jerseyClip }, // the hitter's, finer at the cuffs and belt
   pants: { region: R.pants, sharp: 11, cell: [0.045, 0.08, 0.17], prims: pants, clip: (x, y, z, d) => T(d - pantsFold(x, y, z) * Math.min(1, Math.max(0, (3.2 - y) * 5)) + 0.03 * bump(y, 3.36, 0.14), y - 3.36, A[1] + 0.1 - y - (z > 0 ? 0.05 : 0)) },
-  belt: { region: R.belt, sharp: 11, cell: [0.036, 0.046, 0.12], prims: [cap('pelvis', [0, 3.1, 0], [0, 3.5, 0], 0.585, 0.585, { sq: [1, 1, 0.77] })], clip: (x, y, z, d) => Tf(d, 3.262 - y, y - 3.415) },
-  collar: { region: R.cuff, sharp: 9, cell: [0.026, 0.036, 0], prims: [cap('chest', [0, 4.9, 0.005], [0, 5.3, 0.005], 0.285, 0.258, { sq: [1, 1, 1.08] })], clip: (x, y, z, d) => Tf(d, 4.88 - y, y - 5.17 - z * 0.42, 0.2 - Math.hypot(x, (z - 0.005) * 0.92)) },
+  collar: { region: R.cuff, sharp: 9, cell: [0.026, 0.036, 0], prims: [cap('chest', [0, 4.9, 0.005], [0, 5.3, 0.005], 0.285, 0.258, { sq: [1, 1, 1.08] })], clip: (x, y, z, d) => Tf(d, 4.88 - y + 0.9 * Math.max(0, Math.abs(x) - 0.12), y - 5.17 - z * 0.42, 0.2 - Math.hypot(x, (z - 0.005) * 0.92)) },
   arms: { region: R.under, sharp: 14, cell: [0.034, 0.065, 0.13], prims: armSkin, clip: (x, y, z, d) => T(d, 0.55 - ((Math.abs(x) - S[0]) * ca - (y - S[1]) * sa)) },
   openR: { region: R.hand, sharp: 14, cell: [0.017, 0.03, 0.085], prims: openHand }, openL: { region: R.hand, sharp: 14, cell: [0.017, 0.03, 0.085], prims: openHand.map(mirror) },
   fists: { region: R.hand, sharp: 14, cell: [0.015, 0.03, 0.085], prims: both(...fist) },
   head: { region: R.skin, sharp: 14, cell: [0.02, 0.034, 0.1], prims: head, clip: (x, y, z, d) => T(d, 4.95 - y) },
-  eyes: { region: R.eye, sharp: 14, cell: [0.014, 0.03, 0], prims: eyes },
+  face: { region: R.skin, sharp: 14, cell: [0.02, 0.026, 0.1], prims: head, clip: (x, y, z, d) => T(d, 4.95 - y) }, // the hitter's head, seen close up in the replay
+  eyes: { region: R.eye, sharp: 14, cell: [0.014, 0.022, 0], prims: eyes },
   hair: { region: R.hair, sharp: 14, cell: [0.026, 0.06, 0], prims: hair, clip: (x, y, z, d) => { const h = z - HEAD[2], v = y - HEAD[1]; return Tf(d + 0.004 * noise(x * 60, y * 25, z * 60), (h < 0.03 ? 0.05 : h < 0.12 ? -0.02 : -0.2) - v, -0.1 - h); } },
   mop: { region: R.hair, sharp: 14, cell: [0.03, 0.045, 0.1], prims: hair, clip: (x, y, z, d) => { const h = z - HEAD[2], v = y - HEAD[1]; return Tf(d - 0.012, (h < -0.12 ? 0.17 : h < 0.03 ? 0.05 : -0.24) - v); } },
   shoes: { region: R.shoe, sharp: 14, cell: [0.026, 0.05, 0.11], prims: shoe, clip: (x, y, z, d) => T(d, SOLE + 0.03 - y) },
   soles: { region: R.sole, sharp: 14, cell: [0.022, 0.045, 0], prims: [...sole, ...cleats] },
   crown: { region: R.cap, sharp: 14, cell: [0.026, 0.032, 0.11], prims: crown, clip: crownClip },
   helmet: { region: R.cap, sharp: 14, cell: [0.0165, 0.024, 0.06], prims: shell, clip: helmetClip },
-  glove: { region: R.leather, sharp: 14, cell: [0.024, 0.045, 0.1], prims: mitt }, laces: { region: R.lace, sharp: 14, cell: [0.012, 0.022, 0], prims: mittLace },
-  protector: { region: R.gear, sharp: 11, cell: [0.045, 0.08, 0.17], prims: protector, clip: (x, y, z, d) => T(d - 0.05, z - 0.02, 3.35 - y, y - 5.02, 0.24 - Math.hypot(x, (y - 5.1) * 0.8)) },
+  glove: { region: R.leather, sharp: 14, cell: [0.024, 0.05, 0.1], prims: mitt }, laces: { region: R.lace, sharp: 14, cell: [0.012, 0.022, 0], prims: mittLace },
+  protector: { region: R.gear, sharp: 11, cell: [0.045, 0.08, 0.17], prims: protector, clip: (x, y, z, d) => T(d - 0.05, z - 0.02, 3.16 - y + 0.5 * x * x, y - 5.02, 0.24 - Math.hypot(x, (y - 5.1) * 0.8)) },
   guards: { region: R.gear, sharp: 12, cell: [0.032, 0.06, 0.13], prims: plate },
 };
 const KIT = {
   fan: ['jersey', 'pants', 'arms', 'openR', 'openL', 'head', 'mop', 'shoes'], fanCap: ['jersey', 'pants', 'arms', 'openR', 'openL', 'head', 'hair', 'crown', 'shoes'], // spectators
-  bat: ['jersey', 'pants', 'belt', 'collar', 'arms', 'fists', 'head', 'eyes', 'hair', 'shoes', 'soles', 'helmet'],
-  field: ['jersey', 'pants', 'belt', 'collar', 'arms', 'openR', 'head', 'eyes', 'hair', 'shoes', 'soles', 'crown', 'glove', 'laces'],
-  catcher: ['jersey', 'pants', 'belt', 'arms', 'openR', 'head', 'eyes', 'shoes', 'soles', 'helmet', 'glove', 'laces', 'protector', 'guards'],
-  run: ['jersey', 'pants', 'belt', 'collar', 'arms', 'openR', 'openL', 'head', 'eyes', 'hair', 'shoes', 'soles', 'helmet'],
+  bat: ['top', 'pants', 'collar', 'arms', 'fists', 'face', 'eyes', 'hair', 'shoes', 'soles', 'helmet'],
+  field: ['jersey', 'pants', 'collar', 'arms', 'openR', 'head', 'eyes', 'hair', 'shoes', 'soles', 'crown', 'glove', 'laces'],
+  catcher: ['jersey', 'pants', 'arms', 'openR', 'head', 'eyes', 'shoes', 'soles', 'helmet', 'glove', 'laces', 'protector', 'guards'],
+  run: ['jersey', 'pants', 'collar', 'arms', 'openR', 'openL', 'head', 'eyes', 'hair', 'shoes', 'soles', 'helmet'],
 };
 
 // ---- hand-built parts: bill, bat, mask, buckle
@@ -173,24 +174,28 @@ function hard(g, region, bone, m) {
   const p = g.attributes.position, n = g.attributes.normal, idx = g.index ? [...g.index.array] : Array.from({ length: p.count }, (_, i) => i);
   return { pos: [...p.array], nor: [...n.array], idx, region, bone };
 }
-function brim(w, d, y, z, seg) {
+/** droop: how far the sides of the bill curve down. */
+function brim(w, d, y, z, seg, droop = 1.05) {
   const g = new THREE.BoxGeometry(2, 0.03, 1, seg, 1, 6), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const u = p.getX(i), t = 0.5 - p.getZ(i), a = u * 1.45, edge = 1 - Math.abs(u) ** 3 * 0.22; // t: 0 at the crown, 1 at the tip
     const x = Math.sin(a) * w * (0.99 - 0.06 * t), zz = -Math.cos(a) * 0.11 * (1 - t) - (t * d * Math.cos(a * 0.92) + 0.1) * edge;
-    p.setXYZ(i, HEAD[0] + x, HEAD[1] + y + p.getY(i) * (1 - 0.45 * t) - 1.05 * x * x - 0.045 * t, HEAD[2] + z + zz);
+    p.setXYZ(i, HEAD[0] + x, HEAD[1] + y + p.getY(i) * (1 - 0.45 * t) - droop * x * x - 0.045 * t, HEAD[2] + z + zz);
   }
   g.computeVertexNormals();
   return g;
 }
 const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
 const tube = (pts, r, seg) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...hd(...p)))), seg, r, 5);
+// padded edge of the helmet: across the forehead and down in front of the ears
+const RIM = Array.from({ length: 13 }, (_, i) => { const a = -1.28 + (i / 12) * 2.56, s = Math.abs(a); return [Math.sin(a) * 0.344, s > 1.05 ? 0.114 - (s - 1.05) * 0.7 : 0.114, 0.045 - Math.cos(a) * 0.408]; });
 function extras(kind, lod) {
   const out = [], seg = [24, 12, 6][lod], round = [28, 14, 7][lod];
+  if (kind !== 'fan' && kind !== 'fanCap') out.push(hard(lathe([[0.57, 3.255], [0.596, 3.268], [0.598, 3.408], [0.57, 3.422]], [40, 26, 10][lod]).scale(1, 1, 0.77), R.belt, 'pelvis'));
   if (kind === 'field' || kind === 'fanCap') out.push(hard(brim(0.285, 0.34, 0.1, -0.2, seg), R.bill, 'head'));
-  else if (kind === 'bat' || kind === 'run') out.push(hard(brim(0.345, 0.26, 0.115, -0.235, seg), R.bill, 'head'));
+  else if (kind === 'bat' || kind === 'run') { out.push(hard(brim(0.345, 0.25, 0.128, -0.235, seg, 0.55), R.bill, 'head')); if (lod < 2) out.push(hard(tube(RIM, 0.03, lod ? 16 : 32), R.bill, 'head')); }
   if (kind === 'field' && lod < 2) out.push(hard(new THREE.SphereGeometry(0.026, 8, 5).scale(1, 0.6, 1).translate(...hd(0, 0.449, 0.03)), R.bill, 'head'));
-  if (lod < 2) out.push(hard(new THREE.BoxGeometry(0.15, 0.115, 0.03).translate(0, 3.338, -0.462), R.buckle, 'pelvis'));
+  if (lod < 2 && kind !== 'catcher') out.push(hard(new THREE.BoxGeometry(0.15, 0.115, 0.03).translate(0, 3.338, -0.466), R.buckle, 'pelvis'));
   if (kind === 'bat') {
     const p = [[0, 0], [0.06, 0.002], [0.084, 0.018], [0.086, 0.045], [0.07, 0.07], [0.045, 0.11], [0.0395, 0.2], [0.039, 0.6], [0.043, 0.95], [0.055, 1.25], [0.076, 1.55], [0.095, 1.85], [0.1045, 2.15], [0.1075, 2.45], [0.105, 2.66], [0.092, 2.745], [0.07, 2.772], [0.045, 2.755], [0, 2.735]];
     out.push(hard(lathe(p, round), R.wood, 'bat'), hard(lathe([[0.0425, 0.1], [0.046, 0.13], [0.0455, 0.78], [0.041, 0.8]], round), R.grip, 'bat'));

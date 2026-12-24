@@ -50,7 +50,7 @@ export function createView(container, { constants }) {
 
   const cam = createCamera(reduced);
   const audio = createAudio();
-  const park = {}, quality = createQuality(renderer, park);
+  const park = {}, quality = createQuality(renderer, park, cam.camera);
   let lighting, field, stadium, players, ball, zone, heat, fx, replay; // built a slice at a time by raise(), behind the title
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
