@@ -1,6 +1,7 @@
 import {
   CATCH_Z, DIFFICULTY, PATH_POINTS, PITCH_TYPES, SWING_CONTACT, CPU_WINDOW, USER_LEAD, USER_SWING_START, WINDUP_RELEASE, clamp, inZone,
 } from './constants.js';
+import { createTiming } from './timing.js';
 import { createRng } from './rng.js';
 import { createTeams } from './teams.js';
 import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
@@ -21,6 +22,7 @@ const PITCH_IDS = new Set(PITCH_TYPES.map((p) => p.id));
 const PITCH_NAME = Object.fromEntries(PITCH_TYPES.map((p) => [p.id, p.name]));
 
 export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode = 'game' } = {}) {
+  const timing = createTiming();
   const rng = createRng(seed);
   const base = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran, level = mode === 'derby' ? derbyLevel(base) : base;
   const teams = createTeams();
@@ -195,7 +197,8 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
   }
   function startSwing(kind) {
     const { pitch, pci } = state, user = state.userRole === 'bat', from = user ? USER_SWING_START : 0;
-    const err = pitch.t + (user ? USER_LEAD : SWING_CONTACT) - pitch.duration;
+    const err = pitch.t + (user ? USER_LEAD - timing.offset : SWING_CONTACT) - pitch.duration;
+    if (user) timing.learn(err);
     const dx = user ? pitch.plateX - pci.x : cpuSwing.dx, dy = user ? pitch.plateY - pci.y : cpuSwing.dy;
     // Aim is locked at the press. aimX/aimY is where the barrel goes: onto the ball whenever the circle reaches it.
     const reach = pci.r * (kind === 'power' ? POWER_PCI : 1) * PCI_REACH;
@@ -433,6 +436,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
         if ((state.phase === 'result' || state.phase === 'halfBreak') && state.phaseT > 0.3) resultTime = Math.min(resultTime, state.phaseT);
       },
     },
+    timing,
     /** Test hooks; not part of the view contract. */
     debug: { get play() { return play; }, get fielders() { return fielders; }, runnerActors },
   };

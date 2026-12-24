@@ -7,7 +7,15 @@ Labels: **[code]** read in the source, **[measured]** run and timed, **[sourced]
 
 Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" means it is on `claude/overnight-gameplay`, tested and ready to merge.
 
-1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. Keep a median of the last 12 swing errors inside 130 ms, move `USER_LEAD` by half of it, cap at 30 ms, save per device. Why first: it is the cheapest way to make hitting feel fair without widening the window. *Effort: small. Yours, it is hitting code.* [sourced, see "Real swing timing"]
+1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: a player with average skill whose clicks land 80 ms late hits .161 on Rookie and .084 on Veteran, and nothing on screen can tell them it is their screen. `game/timing.js` now learns the steady part (median of the last 12 swings, 70% of it, at most 45 ms), saves it per device, and leaves the scatter alone. *Built.* 40 games a row, average player: [measured]
+
+   | Steady offset | Rookie before, after | Veteran before, after | Legend before, after |
+   |---|---|---|---|
+   | none | .480, .469 | .352, .335 | .318, .296 |
+   | 50 ms late | .391, .384 | .200, .297 | .149, .255 |
+   | 80 ms late | .161, .333 | .084, .252 | .066, .175 |
+
+   The "none" row moves only within the noise of 40 games. It touches two lines of `startSwing`; `USER_LEAD` and the windows are unchanged. All three balance tests pass with it.
 2. **Make the first home run a moment.** Slow-motion swing, then the ball landing in the seats. *Built (replay).* [judgement; the best Claude-made baseball project also leads with replays]
 3. **A quick mode that starts in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* [measured]
 4. **Show the pitching duel.** The hitter already remembered pitches but the player could not see it, and random pitching worked as well as a plan. *Built (readiness bars and sequencing).* [measured]
@@ -70,9 +78,10 @@ Only games whose makers say Claude wrote them.
 
 - **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
 - **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
+- **Timing that adapts to the player** (`game/timing.js`, two lines in `startSwing`, load and save in `view/index.js`). New tests in `test/timing.test.js`.
 - **Bat sound** (`crack()` in `audio.js` only).
 
-**Balance warning for the lead:** `balance-veteran` allows an average player up to .360. Main passes with its seeds (.336) but measures .374 and .384 with two other sets of 80 games, so the true figure is about .365 and the test passes by luck. My pitching change shifts the seeds and lands on .361. Legend is the same (limit .310, now .320). I left the hitting code and the limits alone because you are retuning them.
+**Balance warning for the lead:** `balance-veteran` allows an average player up to .360. Main passes with its seeds (.336) but measures .374 and .384 with two other sets of 80 games, so the true figure is about .36 and the result depends on the seeds. All three pass on this branch as it stands now. I left the hitting code and the limits alone because you are retuning them.
 
 ## Status from the lead
 

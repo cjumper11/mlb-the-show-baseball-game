@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CSS } from './style.js';
 import { cls, el } from './dom.js';
-import { clamp, lerp } from './util.js';
+import { clamp, lerp, storage } from './util.js';
 import { createField } from './field.js';
 import { createStadium } from './stadium.js';
 import { createPlayers } from './players.js';
@@ -104,9 +104,11 @@ export function createView(container, { constants }) {
     hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = false; cutT = 0;
     audio.duck(false);
   }
+  const timingKey = () => 'timing.' + (touch.on ? 'touch' : 'mouse'); // a finger and a mouse are late by different amounts
   function attach(g) {
     resetVisuals();
     game = g; input.attach(g); report.reset();
+    g.timing.load(storage.get(timingKey(), '').split(','));
     hud.root.hidden = false;
     cam.home(true);
     audio.bed(0.5);
@@ -150,6 +152,7 @@ export function createView(container, { constants }) {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       report.note(e, s, userBats);
+      if (e.type === 'swing' && userBats) storage.set(timingKey(), game.timing.save().join(','));
       switch (e.type) {
         case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
         case 'swing': audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
