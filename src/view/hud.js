@@ -53,9 +53,9 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
   const cons = el(`<div class="nd-cons" hidden><div class="nd-pitches"></div>
     <div class="nd-meter nd-panel"><div class="cap"><span></span><span>Accuracy</span></div><div class="nd-track"><div class="fill"></div><div class="win"></div><div class="tgt"></div><div class="pin"></div></div></div></div>`, dock);
   const btns = pitchTypes.map((t, i) => {
-    const b = el(`<button tabindex="-1"><kbd>${t.key ?? i + 1}</kbd><span>${t.name}</span></button>`, $(cons, '.nd-pitches'));
+    const b = el(`<button tabindex="-1"><kbd>${t.key ?? i + 1}</kbd><span>${t.name}</span><i class="rd"></i></button>`, $(cons, '.nd-pitches'));
     keepFocus(b);
-    b.addEventListener('click', () => onPitch(t.id)); b._id = t.id;
+    b.addEventListener('click', () => onPitch(t.id)); b._id = t.id; b._rd = $(b, '.rd');
     return b;
   });
   const cap = $(cons, '.cap span'), win = $(cons, '.win'), tgt = $(cons, '.tgt'), pin = $(cons, '.pin'), fill = $(cons, '.fill');
@@ -141,7 +141,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
       const pitching = user === 'pitch' && live;
       show(cons, pitching);
       if (pitching) {
-        for (const b of btns) { cls(b, 'on', b._id === s.pitchSel.type); if (b.disabled === pre) b.disabled = !pre; }
+        for (const b of btns) { cls(b, 'on', b._id === s.pitchSel.type); if (b.disabled === pre) b.disabled = !pre; const k = Math.round((s.reads?.[b._id] ?? 0) * 10) / 10; if (b._k !== k) { b._k = k; b._rd.style.setProperty('--k', Math.min(1, k * 1.45)); cls(b._rd, 'hot', k >= 0.6); } }
         const m = s.meter;
         if (win._l !== m.target || win._w !== m.window) { win._l = m.target; win._w = m.window; win.style.left = `${(m.target - m.window) * 100}%`; win.style.width = `${m.window * 200}%`; tgt.style.left = `${m.target * 100}%`; }
         slide(pin, meterValue); scaleX(fill, meterValue);

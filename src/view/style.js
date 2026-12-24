@@ -59,6 +59,8 @@ export const CSS = `
 .nd-pitches button{background:var(--panel);border:1px solid var(--line);border-radius:.35em;padding:.45em .2em;font-weight:700;font-size:1.02em;display:flex;align-items:center;justify-content:center;gap:.45em}
 .nd-pitches button:hover{background:#1b2740}.nd-pitches kbd{font:inherit;font-size:.85em;border:1px solid #5a6a86;border-radius:.2em;padding:0 .38em;color:var(--dim)}
 .nd-pitches button.on{background:var(--mint);color:var(--ink);border-color:var(--mint)}.nd-pitches button.on kbd{color:var(--ink);border-color:var(--ink)}
+.nd-pitches button{position:relative;padding-bottom:.75em!important}.nd-pitches .rd{position:absolute;left:.6em;right:.6em;bottom:.32em;height:.2em;border-radius:.1em;background:rgba(120,140,175,.28);overflow:hidden}
+.nd-pitches .rd:before{content:"";position:absolute;inset:0;transform-origin:left;transform:scaleX(var(--k,0));transition:transform .3s;background:#ffa24d}.nd-pitches .rd.hot:before{background:#ff5a4d}
 .nd-meter{width:100%;padding:.45em .6em .5em}.nd-meter .cap{display:flex;justify-content:space-between;font-weight:700;margin-bottom:.35em}.nd-meter .cap span:last-child{color:var(--dim)}
 .nd-track{position:relative;height:1.15em;background:#1a253a;border-radius:.2em;overflow:hidden}
 .nd-track .win{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(115deg,#7ff0d0 0 .35em,#5cd0b0 .35em .7em)}

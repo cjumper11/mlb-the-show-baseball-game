@@ -6,7 +6,7 @@ import { createTeams } from './teams.js';
 import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
 import { addFatigue, createPitch, pitchMph, pitchPosition, pitchScatter } from './pitch.js';
 import { PCI_REACH, POWER_PCI, launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
-import { choosePitch, planSwing } from './cpu.js';
+import { choosePitch, hitterReads, planSwing, setup } from './cpu.js';
 import { createDerby, derbyBatter, derbyLevel, derbyPitch, derbySettled, scoreDerby } from './derby.js';
 import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
 import { carryBall, createPlay } from './play.js';
@@ -32,7 +32,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     meter: { active: false, value: 0, target: 0.8, window: level.meterWindow },
     ball: { x: 0, y: 4, z: -60, visible: false },
     pitch: null, guide: null, swing: null, actors: [], lastResult: null, winner: null,
-    landing: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
+    landing: null, reads: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
     derby: mode === 'derby' ? createDerby() : null,
   };
   const derby = state.derby;
@@ -119,6 +119,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     for (let i = state.actors.length - 1; i >= 0; i--) if (state.actors[i].leaving) state.actors.splice(i, 1);
     if (!batterActor || batterActor.role !== 'batter' || batterActor.leaving) sendUpBatter();
     state.userRole = state.half === 'top' ? 'bat' : 'pitch';
+    state.reads = state.userRole === 'pitch' ? hitterReads(history) : null;
     const control = state.pitcher.control;
     state.meter.window = level.meterWindow * (0.7 + control * 0.0045) * (1 - state.pitcher.fatigue * 0.35);
   }
@@ -190,7 +191,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     state.ball.visible = true;
     state.guide = null;
     setPhase('pitch');
-    emit({ type: 'pitchReleased', mph: state.pitch.mph, pitchType: intent.type });
+    emit({ type: 'pitchReleased', mph: state.pitch.mph, pitchType: intent.type, setup: user && history.length ? setup(history, state.pitch) : null });
   }
   function startSwing(kind) {
     const { pitch, pci } = state, user = state.userRole === 'bat', from = user ? USER_SWING_START : 0;

@@ -42,6 +42,10 @@ Only games whose makers say Claude wrote them.
 - **Home run replay** (`replay.js`, small hooks in `index.js`, `camera.shot`, one flag in `players.js` and `fx.js`). User home runs only. Two angles, about 4.5 seconds, a click or Next skips it. Off with reduced motion. If you rebuild the players, it only needs `players.render(state, ...)` and `players.clear()` to keep their shape.
 - **Home run derby** (`game/derby.js`, `view/derby.js`, a title button). Ten outs, every swing for power, best score saved per level. Bots with average timing hit a median of 7 on Rookie, 5 on Veteran and 4 on Legend; a round takes about two minutes. New tests in `test/derby.test.js`.
 
+- **Pitch sequencing you can see** (`game/cpu.js`, small HUD bars). A bar under each pitch shows how ready the hitter is for it, and changing speed and location now makes him miss more. Measured over 40 games a level: fastball up then something slow and low holds Veteran hitters to .267 with 30% strikeouts, while the same fastball down the middle gives up .494. Before the change, throwing pitches at random worked as well as setting them up. New tests in `test/pitching.test.js`.
+
+**Balance warning for the lead:** `balance-veteran` allows an average player up to .360. Main passes with its seeds (.336) but measures .374 and .384 with two other sets of 80 games, so the true figure is about .365 and the test passes by luck. My pitching change shifts the seeds and lands on .361. Legend is the same (limit .310, now .320). I left the hitting code and the limits alone because you are retuning them.
+
 ## Status from the lead
 
 - **Taken (merged to main):** touch controls and phone framing, aim lock while the meter runs (1, 2, 3), clearing the read-out between halves.

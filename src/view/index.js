@@ -170,7 +170,7 @@ export function createView(container, { constants }) {
         case 'call':
           if (!hit) {
             zone.showCall(e.call, e.x, e.y);
-            if (lastPitch) hud.pitchRead(lastPitch.mph, nameOf(lastPitch.pitchType));
+            if (lastPitch) hud.pitchRead(lastPitch.mph, nameOf(lastPitch.pitchType) + (lastPitch.setup >= 0.62 ? ', well set up' : ''));
             if (userBats && e.timing) hud.timing(e, 'miss');
           }
           if (e.call === 'strike') audio.cheer(0.12, 0.8);
