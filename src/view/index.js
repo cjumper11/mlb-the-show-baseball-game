@@ -55,7 +55,7 @@ export function createView(container, { constants }) {
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
   const calibration = createCalibration(storage);
-  let swingTint = 'good', shiftUsed = 0;
+  let swingTint = 'good', shiftUsed = 0, told = false; // told: this miss has been explained
   const nearest = { x: 0, z: 0 };
 
   const view = {
@@ -162,6 +162,12 @@ export function createView(container, { constants }) {
     if (replay.active) view.timeScale = 0;
   }
 
+  /** The same reading of a miss that the umpire's call will carry a moment later. */
+  function missOf(s) {
+    const { err, dx, dy, type } = s.swing;
+    return { timing: Math.abs(err) <= 0.03 ? 'good' : err < 0 ? 'early' : 'late', timingMs: Math.round(err * 1000), aim: { dx, dy, off: Math.hypot(dx, dy) / (s.pci.r * (type === 'power' ? 0.72 : 1)) } };
+  }
+
   // ---- events
   function onEvents(events) {
     if (!game || !loading.done || !events.length) return;
@@ -170,12 +176,12 @@ export function createView(container, { constants }) {
       const e = events[i];
       report.note(e, s, userBats);
       switch (e.type) {
-        case 'pitchReleased': game.input.setTimingShift(shiftUsed = calibration.shift(input.device)); lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
+        case 'pitchReleased': game.input.setTimingShift(shiftUsed = calibration.shift(input.device)); lastPitch = e; hit = null; inGlove = homer = told = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
         case 'swing':
           if (userBats && s.swing) { calibration.add(input.device, s.swing.err, shiftUsed); }
           audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
         case 'lateSwing': audio.whoosh(); audio.miss(); hud.timing(e, 'miss'); break;
-        case 'whiff': if (userBats) audio.miss(); break;
+        case 'whiff': if (userBats) { audio.miss(); if (s.swing) { hud.timing(missOf(s), 'miss'); told = true; } } break; // say why as the bat goes by, not when the umpire calls it
         case 'contact':
           hit = e; ball.onContact();
           if (e.quality < 0.3) { audio.clunk(1 - e.quality); players.jam = 1 - e.quality * 2; } else audio.crack(e.quality);
@@ -197,7 +203,7 @@ export function createView(container, { constants }) {
           if (!hit) {
             zone.showCall(e.call, e.x, e.y);
             if (lastPitch) hud.pitchRead(lastPitch.mph, nameOf(lastPitch.pitchType) + (lastPitch.setup >= 0.62 ? ', well set up' : ''));
-            if (userBats && e.timing) hud.timing(e, 'miss');
+            if (userBats && e.timing && !told) hud.timing(e, 'miss');
           }
           if (e.call === 'strike') audio.cheer(0.12, 0.8);
           break;

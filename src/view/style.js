@@ -68,14 +68,18 @@ export const CSS = `
 .nd-track .fill{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:rgba(207,224,247,.2)}
 .nd-track .pin{position:absolute;inset:0;will-change:transform}.nd-track .pin:before{content:"";position:absolute;left:-.16em;top:0;bottom:0;width:.32em;background:#fff;box-shadow:0 0 0 .1em var(--ink)}
 .nd-hint{padding:.5em .9em;font-weight:600;color:#dfe7f3;white-space:nowrap}.nd-hint b{color:var(--gold);font-weight:800}.nd-hint i{font-style:normal;color:#51607a;margin:0 .5em}
-.nd-time{width:23em;padding:.5em .9em .6em;border-top:.3em solid var(--t,#7ff0d0)}
+/* swing verdict: the word lands with the contact, the detail follows once the eye has had the hit */
+.nd-time{position:absolute;right:1.2em;top:10em;width:20em;padding:.4em .9em .5em;border-top:.3em solid var(--t,#7ff0d0)}
+.nd .lefty .nd-time{right:auto;left:1.2em;top:12.1em}.nd .lefty .nd-read{right:auto;left:1.2em;top:6.7em;text-align:left;transform:translateX(-.8em)}.nd .lefty .nd-read.on{transform:none}.nd .lefty .nd-read dl{justify-content:start}
+.nd-time .more{display:grid;grid-template-rows:0fr}.nd-time .more>div{overflow:hidden;min-height:0}.nd-time.pop .more{animation:nd-more .16s .35s ease-out both}
+@keyframes nd-more{from{grid-template-rows:0fr;opacity:0}to{grid-template-rows:1fr;opacity:1}}
 .nd-time.early{--t:#5fb4ff}.nd-time.late{--t:#ff8a3d}.nd-time.aim{--t:#f58ad0}.nd-time.good{--t:#7ff0d0}.nd-time.best{--t:#ffd451}
 .nd-time .w span{color:var(--t)}.nd-time .why{text-align:center;font-weight:700;font-size:1.1em;margin-top:.2em}
-.nd-time.best .w{font-size:2.5em;line-height:1.1}
+.nd-time.best .w{font-size:2.6em;line-height:1.1}
 .nd-time.pop{animation:nd-pop .24s cubic-bezier(.2,1.4,.4,1)}.nd-time.early.pop,.nd-time.late.pop,.nd-time.aim.pop{animation:nd-shake .34s linear}
-@keyframes nd-pop{from{transform:scale(1.3);opacity:.3}}@keyframes nd-shake{20%{transform:translateX(-.7em)}45%{transform:translateX(.55em)}70%{transform:translateX(-.3em)}}
-@media (prefers-reduced-motion:reduce){.nd-time.pop,.nd-time.early.pop,.nd-time.late.pop,.nd-time.aim.pop{animation:none}}
-.nd-time .w{text-align:center;font-weight:800;font-size:1.5em}.nd-time .w small{font-size:.62em;font-weight:700;color:var(--dim);margin-left:.5em}
+@keyframes nd-pop{from{transform:scale(1.25)}}@keyframes nd-shake{20%{transform:translateX(-.7em)}45%{transform:translateX(.55em)}70%{transform:translateX(-.3em)}}
+@media (prefers-reduced-motion:reduce){.nd-time.pop,.nd-time.early.pop,.nd-time.late.pop,.nd-time.aim.pop{animation:none}.nd-time .more{grid-template-rows:1fr}}
+.nd-time .w{text-align:center;font-weight:800;font-size:1.85em;line-height:1.15}.nd-time .w small{white-space:nowrap}.nd-time .w small{font-size:.62em;font-weight:700;color:var(--dim);margin-left:.5em}
 .nd-gauge{position:relative;height:.7em;margin:.35em 0 .2em;background:#1a253a;border-radius:.2em}
 .nd-gauge .ok{position:absolute;left:40.1%;right:40.1%;top:0;bottom:0;background:var(--mint)}
 .nd-gauge .pt{position:absolute;top:-.3em;bottom:-.3em;left:50%;width:.34em;margin-left:-.17em;background:#fff;box-shadow:0 0 0 .12em var(--ink);border-radius:.1em}
