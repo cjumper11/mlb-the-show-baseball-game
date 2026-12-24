@@ -44,6 +44,7 @@ export class Figure {
     scene.add(this.num);
     this.hand = new Float32Array(3); // throwing hand, world space
     this.glove = new Float32Array(3);
+    this.batIn = new Float32Array(3); this.batOut = new Float32Array(3); // barrel, world space
   }
 
   /** kind: 'field' | 'bat' | 'run' | 'catcher' */
@@ -200,6 +201,7 @@ export class Figure {
       c1[0] = bx; c1[1] = by; c1[2] = bz; this.wd(c1, d1);
       // follow the real bottom-hand position so the bat never leaves the hands
       J[0] = hd[1][0] - bx * 0.2; J[1] = hd[1][1] - by * 0.2; J[2] = hd[1][2] - bz * 0.2; this.wp(J, t1);
+      for (let j = 0; j < 3; j++) { this.batIn[j] = t1[j] + d1[j] * 1.5 * k; this.batOut[j] = t1[j] + d1[j] * 2.75 * k; }
       this.put('bat', 0, t1, d1[0], d1[1], d1[2], d1[1], d1[2] + 0.01, d1[0], k, k);
     } else this.collapse('bat', 0);
 

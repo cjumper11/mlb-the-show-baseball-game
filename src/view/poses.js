@@ -137,6 +137,25 @@ export function actionPose(out, role, action, t, clock, seed) {
   }
 }
 
+// Weight back, hands back, front foot off the ground: the batter gathers as the pitch comes in.
+const load = pose({ p: [0.4, 2.58, 0.06], hy: 0.12, cy: 0.42, lh: [0.98, 4.5, -0.5], fl: [-1.05, 0.42, -0.05], lft: 0.15, ba: 2.75, be: 1.1 }, stance);
+export function loadPose(out, k) { for (let j = 0; j < N; j++) out[j] += (load[j] - out[j]) * k; }
+
+/** Body language of the swing. err in seconds (negative = early); jam 0..1 = how badly the bat was stung. */
+export function swingMood(out, t, err, jam) {
+  const w = smooth(0.07, 0.22, t), off = clamp((Math.abs(err) - 0.03) / 0.06, 0, 1) * w;
+  if (err < 0) { // early: out on the front foot, reaching, back foot dragged through
+    out[0] -= 0.75 * off; out[1] -= 0.28 * off; out[I.ls] -= 0.42 * off; out[I.lf] += 0.22 * off;
+    out[15] -= 1.05 * off; out[16] += 0.12 * off; out[I.rft] += 0.35 * off; out[I.cy] -= 0.35 * off; out[I.be] -= 0.35 * off;
+  } else { // late: stuck on the back foot, falling away with the barrel dragging
+    out[0] += 0.5 * off; out[1] -= 0.1 * off; out[I.ls] += 0.34 * off; out[I.lf] -= 0.16 * off;
+    out[I.cy] += 0.75 * off; out[I.ba] += 0.95 * off; out[I.be] -= 0.25 * off; out[19] += 0.28 * off;
+  }
+  const on = (1 - clamp((Math.abs(err) - 0.02) / 0.02, 0, 1)) * (1 - jam) * smooth(0.16, 0.34, t);
+  out[I.cy] -= 0.3 * on; out[1] += 0.12 * on; out[13] += 0.3 * on; out[I.np] -= 0.22 * on; // tall, full finish, watching it go
+  if (jam > 0 && t > 0.15) { const s = Math.sin(t * 95) * jam * Math.exp(-(t - 0.15) * 7); out[I.ba] += s * 0.28; out[13] += s * 0.12; out[I.be] += s * 0.12; }
+}
+
 /** Moves the bat so the barrel passes through the ball point (local coordinates) at t = 0.15. */
 const contactRef = swing.k[3];
 export const BARREL = 2.25;

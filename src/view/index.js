@@ -18,6 +18,7 @@ import { createQuality } from './quality.js';
 
 const STEP = 1 / 120, CUT = 0.16;
 const DEFAULT_PITCHES = [['fastball', 'Fastball'], ['curveball', 'Curveball'], ['slider', 'Slider'], ['changeup', 'Changeup']].map(([id, name], i) => ({ id, name, key: String(i + 1) }));
+const SWING_COLOUR = { early: '#5fb4ff', late: '#ff8a3d', good: '#ffe28a' };
 const MINOR = /^(ball|foul|foul ball|called strike|swinging strike|strike)$/i;
 
 export function createView(container, { constants }) {
@@ -52,6 +53,7 @@ export function createView(container, { constants }) {
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false;
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
+  let swingTint = 'good';
   const nearest = { x: 0, z: 0 };
 
   const view = {
@@ -135,15 +137,21 @@ export function createView(container, { constants }) {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       switch (e.type) {
-        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; audio.release(); hud.notePitch(s.userRole); zone.clearCall(); break;
-        case 'swing': audio.whoosh(); break;
+        case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); zone.clearCall(); break;
+        case 'swing': audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
+        case 'whiff': if (userBats) audio.miss(); break;
         case 'contact':
           hit = e; ball.onContact();
+          if (e.quality < 0.3) { audio.clunk(1 - e.quality); players.jam = 1 - e.quality * 2; } else audio.crack(e.quality);
           if (e.quality < 0.12) audio.tick();
-          audio.crack(e.quality);
           fx.contact(b.x, b.y, b.z, e.quality); hud.hitRead(e.exitVelo, e.launchAngle, null);
-          if (userBats && e.timing) hud.timing(e.timing, e.timingMs);
-          if (e.quality > 0.62) { slow(0.05, 0.05 + e.quality * 0.03, 0.1); cam.contact(0.05 + e.quality * 0.12); audio.cheer(0.3 + 0.4 * e.quality, 2.2); stadium.cheer(0.5); }
+          if (userBats && e.timing) hud.timing(e, 'contact');
+          { // impact scales with how well it was struck: freeze, ring, sparks, camera kick, hot trail
+            const onTime = clamp((62 - Math.abs(e.timingMs ?? 0)) / 32, 0, 1), k = clamp((e.quality - 0.45) / 0.45, 0, 1) * onTime;
+            ball.heat(k > 0.35 ? k : 0);
+            if (k > 0) { fx.impact(b.x, b.y, b.z, k); slow(0.02, 0.03 + k * 0.1, 0.08 + k * 0.14); cam.contact(0.08 + k * 0.34, k * 5); }
+            if (k > 0.35) { audio.barrel(k); audio.cheer(0.3 + 0.45 * k, 2.4); stadium.cheer(0.4 + 0.3 * k); }
+          }
           break;
         case 'catch': audio.glove(s.phase === 'inPlay' ? 0.55 : 0.95); if (s.phase !== 'inPlay') inGlove = true; break;
         case 'throw': audio.release(); break;
@@ -153,7 +161,7 @@ export function createView(container, { constants }) {
           if (!hit) {
             zone.showCall(e.call, e.x, e.y);
             if (lastPitch) hud.pitchRead(lastPitch.mph, nameOf(lastPitch.pitchType));
-            if (userBats && e.timing) hud.timing(e.timing, e.timingMs);
+            if (userBats && e.timing) hud.timing(e, 'miss');
           }
           if (e.call === 'strike') audio.cheer(0.12, 0.8);
           break;
@@ -234,8 +242,9 @@ export function createView(container, { constants }) {
       // long trips back to the plate are a quick dissolve instead of a whip pan
       if (cutT > 0) { const was = cutT; cutT = Math.max(0, cutT - dt); if (was > CUT && cutT <= CUT) { if (cutTo === 'trot') cam.trot(); else cam.home(true); } }
       const v = Math.round((1 - Math.abs(cutT / CUT - 1)) * 50) / 50; if (v !== veilShown) { veilShown = v; veil.style.opacity = v; }
-      cam.update(dt * Math.max(view.timeScale, 0.25), s, ball, findNear(s), homer, cutT > CUT, cam.mode === 'trot' ? hitterOf(s) : null);
+      cam.update(dt * Math.max(view.timeScale, 0.06), s, ball, findNear(s), homer, cutT > CUT, cam.mode === 'trot' ? hitterOf(s) : null);
       ball.hold(players.render(s, alpha, gdt, clock, cam.camera.position, ball), gdt);
+      fx.swing(players.barrel, SWING_COLOUR[swingTint], dt);
       zone.update(s, dt, cam.atPlate);
       hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
 

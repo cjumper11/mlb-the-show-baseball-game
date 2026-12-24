@@ -14,7 +14,7 @@ export function choosePitch({ state, pitcher, batter, profile, rng, last }) {
 
   const away = batter.hand === 'R' ? 1 : -1; // outside corner for this batter
   const glove = pitcher.hand === 'R' ? 1 : -1; // breaking balls finish glove side, changeups arm side
-  const waste = ahead ? 0.55 : behind ? 0.12 : 0.38;
+  const waste = ahead ? 0.58 : behind ? 0.27 : 0.46;
   if (rng.chance(waste)) {
     const off = rng.range(0.15, 0.55);
     if (type === 'fastball') {

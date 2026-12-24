@@ -11,7 +11,7 @@ export function createCamera(reduced) {
   const aimCam = new THREE.PerspectiveCamera(HOME.fov, 16 / 9, 0.5, 100);
   const S = { x: new Spring(), y: new Spring(), z: new Spring(), lx: new Spring(), ly: new Spring(), lz: new Spring(), fov: new Spring() };
   const keys = Object.keys(S), goal = { ...HOME };
-  let mode = 'menu', menuT = 0, shake = 0, settled = false, playT = 0, back0 = false, fresh = false; // back0: fouled straight back, the camera stays put
+  let mode = 'menu', menuT = 0, shake = 0, punch = 0, settled = false, playT = 0, back0 = false, fresh = false; // back0: fouled straight back, the camera stays put
   const bv = new THREE.Vector3(), bp = new THREE.Vector3(); // smoothed ball velocity, last ball position
   const look = new THREE.Vector3(), ndc = new THREE.Vector3();
   const setGoal = (g) => { for (const k of keys) goal[k] = g[k]; };
@@ -19,7 +19,8 @@ export function createCamera(reduced) {
   function apply(sy = 0) {
     camera.position.set(S.x.x, S.y.x + sy, S.z.x);
     look.set(S.lx.x, S.ly.x + sy, S.lz.x); camera.lookAt(look);
-    if (Math.abs(camera.fov - S.fov.x) > 1e-3) { camera.fov = S.fov.x; camera.updateProjectionMatrix(); }
+    const fov = S.fov.x - punch;
+    if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
   }
   aimCam.position.set(HOME.x, HOME.y, HOME.z); aimCam.lookAt(HOME.lx, HOME.ly, HOME.lz); aimCam.updateMatrixWorld();
@@ -35,7 +36,7 @@ export function createCamera(reduced) {
     /** Follow the hitter around the bases after a home run, from inside the diamond. */
     trot() { mode = 'trot'; fresh = true; },
     get distanceHome() { return Math.hypot(S.x.x - HOME.x, S.y.x - HOME.y, S.z.x - HOME.z); },
-    contact(strength) { if (!reduced) shake = strength; },
+    contact(strength, zoom = 0) { if (!reduced) { shake = strength; punch = zoom; } },
     /** Pointer (normalised device coordinates) to the plate plane, always from the settled view, so aim has no lag. */
     toPlate(nx, ny, out) {
       ndc.set(nx, ny, 0.5).unproject(aimCam).sub(aimCam.position);
@@ -46,6 +47,7 @@ export function createCamera(reduced) {
     /** state may be null (menu). near = nearest fielder position or null. */
     update(dt, state, ball, near, homer, hold, hitter) {
       let w = 5, wl = 0;
+      punch = punch < 0.01 || mode === 'home' && state?.phase !== 'inPlay' ? 0 : punch * Math.exp(-dt * 9);
       if (mode === 'menu') {
         menuT += reduced ? 0 : dt;
         goal.x = Math.sin(menuT * 0.07) * 34; goal.y = MENU.y + Math.sin(menuT * 0.05) * 5; goal.lx = -goal.x * 0.5; w = 2;

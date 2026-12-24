@@ -1,7 +1,7 @@
 // Keeps one Figure per game actor: interpolation, action blending, run cycle, fades.
 import { createPools } from './parts.js';
 import { Figure, disposeNumbers } from './figure.js';
-import { I, N, actionPose, aimSwing, runLayer } from './poses.js';
+import { I, N, actionPose, aimSwing, loadPose, runLayer, swingMood } from './poses.js';
 import { clamp, damp, lerp, smooth, wrapAngle } from './util.js';
 import { moundHeight } from './field.js';
 
@@ -16,7 +16,7 @@ class Rec {
   }
   reset() {
     this.fresh = true; this.action = ''; this.role = ''; this.lastT = 0; this.blend = 1; this.dur = 0.15; this.phase = 0; this.runW = 0; this.speed = 0;
-    this.face = 0; this.fadeIn = 1; this.track = 0; this.seen = 0; this.px = this.pz = this.pt = 0; this.wx = this.wz = 0; this.kindOf = '';
+    this.face = 0; this.fadeIn = 1; this.track = 0; this.load = 0; this.seen = 0; this.px = this.pz = this.pt = 0; this.wx = this.wz = 0; this.kindOf = '';
   }
 }
 
@@ -30,6 +30,9 @@ export function createPlayers(scene) {
 
   return {
     recs,
+    /** Barrel of the bat being swung right now, for the trail. */
+    barrel: { on: false, t: 0, a: null, b: null },
+    jam: 0,
     clear() { for (const [id, r] of recs) release(id, r); flush(); },
     dispose: disposeNumbers,
     beforeStep(actors) {
@@ -42,7 +45,7 @@ export function createPlayers(scene) {
     render(state, alpha, dt, clock, cam, ball) {
       frame++;
       const actors = state.actors;
-      held.on = false;
+      held.on = false; this.barrel.on = false;
       for (let i = 0; i < actors.length; i++) {
         const a = actors[i];
         let r = recs.get(a.id);
@@ -86,9 +89,12 @@ export function createPlayers(scene) {
 
         if (a.action === 'swing' && role === 'batter') {
           const user = state.userRole === 'bat', p = state.pitch;
-          const tx = user || !p ? state.pci.x : p.plateX, ty = user || !p ? state.pci.y : p.plateY;
-          const ex = tx - x, ez = -z, c = Math.cos(r.face), s = Math.sin(r.face);
+          const sw = state.swing, tx = sw ? sw.aimX : p ? p.plateX : state.pci.x, ty = sw ? sw.aimY : p ? p.plateY : state.pci.y;
+          if (sw) { r.err = user ? sw.err : sw.err * 1.5; }
+          const ex = tx - x, ez = (sw?.aimZ ?? 0) - z, c = Math.cos(r.face), s = Math.sin(r.face);
           aimSwing(w, t, (ex * c + ez * s) * (a.hand === 'L' ? -1 : 1), ty, -ex * s + ez * c);
+          swingMood(w, t, r.err ?? 0, this.jam);
+          this.barrel.on = t < 0.42; this.barrel.t = t; this.barrel.a = r.fig.batIn; this.barrel.b = r.fig.batOut;
         } else if (a.action !== 'windup') {
           const goal = smooth(2, 9, r.speed);
           r.runW = damp(r.runW, goal, 14, dt);
@@ -101,6 +107,10 @@ export function createPlayers(scene) {
             runLayer(w, r.phase, r.speed, busy ? r.runW * 0.85 : r.runW, !busy);
           }
         }
+
+        // the batter gathers himself while the pitch is on its way
+        r.load = damp(r.load, role === 'batter' && state.phase === 'pitch' && a.action !== 'swing' && ball.visible && ball.z < 0 ? 1 : 0, 8, dt);
+        if (r.load > 0.01 && a.action !== 'swing' && a.action !== 'run') loadPose(w, r.load);
 
         // gloves follow a ball that is close enough to play
         let wantTrack = 0;
@@ -124,7 +134,7 @@ export function createPlayers(scene) {
         let fade = r.fadeIn;
         // distant fielders are drawn slightly larger so they stay readable
         r.fig.grow = 1 + 0.32 * smooth(80, 270, Math.hypot(cam.x - x, cam.z - z));
-        if (kind !== 'bat') fade *= smooth(9, 17, Math.hypot(cam.x - x, cam.y - 3, cam.z - z));
+        if (kind !== 'bat') fade *= smooth(kind === 'run' ? 5 : 9, kind === 'run' ? 9 : 17, Math.hypot(cam.x - x, cam.y - 3, cam.z - z));
         r.fig.setFade(fade); r.fig.fade = fade;
         if (fade < 0.02) r.fig.hide();
         else r.fig.solve(r.shown, x, moundHeight(x, z), z, r.face, a.hand, role === 'batter' && a.action !== 'run' && a.action !== 'celebrate');

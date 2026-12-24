@@ -1,11 +1,11 @@
 import {
-  CATCH_Z, DIFFICULTY, PATH_POINTS, PITCH_TYPES, SWING_CONTACT, WINDUP_RELEASE, clamp, inZone,
+  CATCH_Z, DIFFICULTY, PATH_POINTS, PITCH_TYPES, SWING_CONTACT, CPU_WINDOW, USER_LEAD, USER_SWING_START, WINDUP_RELEASE, clamp, inZone,
 } from './constants.js';
 import { createRng } from './rng.js';
 import { createTeams } from './teams.js';
 import { createBoxScore, creditBatter, creditPitcher } from './boxScore.js';
 import { addFatigue, createPitch, pitchMph, pitchPosition, pitchScatter } from './pitch.js';
-import { launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
+import { PCI_REACH, POWER_PCI, launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
 import { choosePitch, planSwing } from './cpu.js';
 import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
 import { carryBall, createPlay } from './play.js';
@@ -30,7 +30,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     pitchSel: { type: 'fastball', aimX: 0, aimY: 2.5 },
     meter: { active: false, value: 0, target: 0.8, window: level.meterWindow },
     ball: { x: 0, y: 4, z: -60, visible: false },
-    pitch: null, swing: null, actors: [], lastResult: null, winner: null,
+    pitch: null, guide: null, swing: null, actors: [], lastResult: null, winner: null,
     landing: null, boxScore: createBoxScore(teams), innings, difficulty,
   };
   let events = [];
@@ -168,31 +168,49 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     caughtBall = false; ballHolder = null;
     pitchPosition(state.pitch, 0, state.ball);
     state.ball.visible = true;
+    state.guide = null;
     setPhase('pitch');
     emit({ type: 'pitchReleased', mph: state.pitch.mph, pitchType: intent.type });
   }
   function startSwing(kind) {
-    state.swing = { type: kind, t: 0, pressedAt: state.pitch.t, done: false };
+    const { pitch, pci } = state, user = state.userRole === 'bat', from = user ? USER_SWING_START : 0;
+    const err = pitch.t + (user ? USER_LEAD : SWING_CONTACT) - pitch.duration;
+    const dx = user ? pitch.plateX - pci.x : cpuSwing.dx, dy = user ? pitch.plateY - pci.y : cpuSwing.dy;
+    // Aim is locked at the press. aimX/aimY is where the barrel goes: onto the ball whenever the circle reaches it.
+    const reach = pci.r * (kind === 'power' ? POWER_PCI : 1) * PCI_REACH;
+    const reached = !user || Math.hypot(dx, dy) * (1 - level.assist) <= reach;
+    state.swing = {
+      type: kind, t: from, pressedAt: pitch.t, done: false, err, dx, dy,
+      aimX: pci.x, aimY: pci.y, aimZ: 0,
+    };
+    if (reached) { // early meets the ball out in front, late deep over the plate
+      const at = pitchPosition(pitch, pitch.duration + clamp(err, -0.06, 0.03), {});
+      Object.assign(state.swing, { aimX: at.x, aimY: at.y, aimZ: at.z });
+    }
     setAction(batterActor, 'swing', true);
+    batterActor.actionT = from;
     emit({ type: 'swing', kind });
+  }
+  /** Ball minus circle centre in feet, and how far off that is as a share of the circle. */
+  function aimInfo({ dx, dy, type }) {
+    return { dx, dy, off: Math.hypot(dx, dy) / (state.pci.r * (type === 'power' ? POWER_PCI : 1)) };
   }
   function resolveContact() {
     const { swing, pitch, batter } = state;
     swing.done = true;
-    const err = swing.pressedAt + SWING_CONTACT - pitch.duration;
-    swing.err = err;
+    const user = state.userRole === 'bat', miss = 1 - level.assist;
+    const { err } = swing;
     if (caughtBall) return emit({ type: 'whiff' });
-    const user = state.userRole === 'bat';
     const contact = resolveSwing({
-      err, dx: user ? pitch.plateX - state.pci.x : cpuSwing.dx, dy: user ? pitch.plateY - state.pci.y : cpuSwing.dy,
+      err, dx: user ? swing.dx * miss : swing.dx, dy: user ? swing.dy * miss : swing.dy,
       radius: user ? state.pci.r : 0.38 + batter.contact * 0.0014,
-      window: user ? timingWindow(level, batter) : timingWindow(DIFFICULTY.veteran, batter),
+      window: timingWindow(user ? level.window : CPU_WINDOW, batter),
       kind: swing.type, batter, ballX: pitch.plateX, ballY: pitch.plateY, rng,
     });
     if (!contact.hit) return emit({ type: 'whiff' });
     emit({
       type: 'contact', exitVelo: Math.round(contact.exitVelo), launchAngle: Math.round(contact.launch), quality: contact.quality,
-      timing: timingLabel(err), timingMs: Math.round(err * 1000),
+      timing: timingLabel(err), timingMs: Math.round(err * 1000), aim: aimInfo(swing),
     });
     play = createPlay({
       state, rng, emit, fielders, batterActor, runnerActors: runnerActors(), innings, contact,
@@ -205,7 +223,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     const err = swing ? swing.err : null;
     emit({
       type: 'call', call, x: pitch.plateX, y: pitch.plateY,
-      timing: swing ? timingLabel(err) : null, timingMs: swing ? Math.round(err * 1000) : 0,
+      timing: swing ? timingLabel(err) : null, timingMs: swing ? Math.round(err * 1000) : 0, aim: swing ? aimInfo(swing) : null,
     });
     history.push({ type: pitch.type, x: pitch.plateX, y: pitch.plateY, mph: pitch.mph });
     const detail = `${Math.round(pitch.mph)} mph ${PITCH_NAME[pitch.type].toLowerCase()}`;
@@ -292,11 +310,17 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     const miss = Math.max(0, Math.abs(m.value - m.target) - m.window) / 0.4;
     beginWindup({ type: s.type, aimX: s.aimX, aimY: s.aimY, miss });
   }
+  /** Learning aid: where the pitch will cross, with k reaching 1 at the ideal moment to press. */
+  function updateGuide() {
+    const { pitch } = state, full = level.guide === 'full', from = pitch.duration * (full ? 0.3 : 0.55);
+    if (pitch.t < from) return;
+    state.guide = { x: pitch.plateX, y: pitch.plateY, timing: full, k: clamp((pitch.t - from) / (pitch.duration - USER_LEAD - from), 0, 1) };
+  }
   function stepPitch(dt) {
     const { pitch, swing, ball } = state;
-    const before = pitch.t;
     pitch.t += dt;
     if (!caughtBall) pitchPosition(pitch, pitch.t, ball);
+    if (level.guide && state.userRole === 'bat') updateGuide();
     if (swing) swing.t += dt;
     else if (cpuSwing && pitch.t >= pitch.duration + cpuSwing.err - SWING_CONTACT) startSwing(cpuSwing.kind);
     if (fielders.P.actionT > 1.7) setAction(fielders.P, 'ready');
@@ -307,13 +331,13 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
       emit({ type: 'catch' });
     }
     // A late swing meets the ball just before the glove, so late has the same forgiveness as early.
-    const lateReach = ball.z >= CATCH_Z - 1 && state.swing?.t >= SWING_CONTACT - 0.03;
+    const lateReach = ball.z >= CATCH_Z - 1 && state.swing?.t >= (state.userRole === 'bat' ? USER_SWING_START : SWING_CONTACT - 0.03);
     if (state.swing && !state.swing.done && (state.swing.t >= SWING_CONTACT - 1e-9 || lateReach)) {
       resolveContact();
       if (state.phase !== 'pitch') return;
     }
-    if (before < pitch.duration && pitch.t >= pitch.duration && !state.swing) emit({ type: 'take' });
     if (caughtBall && (!state.swing || state.swing.done)) {
+      if (!state.swing) emit({ type: 'take' });
       callPitch(state.swing || inZone(pitch.plateX, pitch.plateY) ? 'strike' : 'ball');
     }
   }
@@ -362,12 +386,12 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3 } = {
     drainEvents() { const e = events; events = []; return e; },
     input: {
       setPci(x, y) {
-        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || (state.swing && state.phase === 'pitch')) return;
         state.pci.x = clamp(x, -1.7, 1.7); state.pci.y = clamp(y, 0.5, 4.6);
       },
       swing(kind = 'normal') {
         // Only a live pitch can be swung at; presses during the windup or after it crosses are ignored.
-        if (state.userRole !== 'bat' || state.phase !== 'pitch' || state.swing || state.pitch.t >= state.pitch.duration) return;
+        if (state.userRole !== 'bat' || state.phase !== 'pitch' || state.swing || caughtBall) return;
         startSwing(kind === 'power' ? 'power' : 'normal');
       },
       selectPitch(id) { if (PITCH_IDS.has(id) && !state.meter.active) state.pitchSel.type = id; },

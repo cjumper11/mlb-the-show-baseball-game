@@ -3,10 +3,11 @@ import { DEG, clamp } from './constants.js';
 const REACH = 1.6; // contact is possible out to this many PCI radii
 
 export const userPciRadius = (difficulty, batter) => difficulty.pci * (0.82 + batter.contact * 0.0026);
-export const timingWindow = (difficulty, batter) => difficulty.window * (0.86 + batter.contact * 0.002);
+export const timingWindow = (window, batter) => window * (0.86 + batter.contact * 0.002);
 
+export const PCI_REACH = REACH, POWER_PCI = 0.72;
 export function timingLabel(err) {
-  return Math.abs(err) <= 0.02 ? 'good' : err < 0 ? 'early' : 'late';
+  return Math.abs(err) <= 0.03 ? 'good' : err < 0 ? 'early' : 'late';
 }
 
 /**
@@ -15,7 +16,7 @@ export function timingLabel(err) {
  * Returns {hit:false} or {hit:true, exitVelo, launch, spray (deg, + = right field), quality}.
  */
 export function resolveSwing({ err, dx, dy, radius, window, kind, batter, ballX, ballY, rng }) {
-  const r = kind === 'power' ? radius * 0.72 : radius;
+  const r = kind === 'power' ? radius * POWER_PCI : radius;
   const te = err / (kind === 'power' ? window * 0.92 : window);
   const pd = Math.hypot(dx, dy) / (r * REACH);
   const miss = Math.hypot(te, pd);
@@ -23,21 +24,23 @@ export function resolveSwing({ err, dx, dy, radius, window, kind, batter, ballX,
 
   // The barrel sits slightly under the ball's centre line, so a small undercut costs nothing.
   const barrel = Math.hypot(dx, dy > 0 ? Math.max(0, dy - 0.45 * r) : dy) / (r * REACH);
-  const quality = clamp((1 - te * te) * (1 - barrel ** 1.5), 0, 1);
+  const slip = Math.max(0, Math.abs(err) - 0.015) / (window - 0.015); // a small slip costs nothing, then it bites
+  let quality = clamp((1 - slip ** 1.3) * (1 - barrel ** 1.5), 0, 1);
   const side = batter.hand === 'R' ? 1 : -1; // early pulls a righty to left field (negative)
   let spray = te * 60 * side + ballX * 5 + rng.gauss(6);
-  let launch = 10.5 + (dy / r) * 20 + rng.gauss(7 + 5 * miss);
-  let exitVelo = 58 + 44 * quality ** 0.8 + (batter.power - 60) * 0.17 * (0.4 + quality) + rng.gauss(4);
+  let launch = 13 + (dy / r) * 22 + rng.gauss(11 - 3 * quality + 5 * miss);
+  let exitVelo = 58 + 41.5 * quality ** 0.8 + (batter.power - 60) * 0.17 * (0.4 + quality) + rng.gauss(4.5 - 2 * quality);
   if (kind === 'power') { exitVelo += 7.5 * quality + 1; launch += 5; }
 
   const outside = Math.max(0, Math.abs(ballX) - 0.95, ballY - 3.6, 1.4 - ballY);
   exitVelo -= outside * 14;
   // Glancing contact is mostly spoiled foul: straight back off the top, or down the lines.
-  if (rng.chance(clamp(0.1 + (miss - 0.12) * 1.15 + (launch > 40 ? 0.45 : 0), 0.1, 0.92))) {
+  if (rng.chance(clamp((miss - 0.06) * 1.3 + (launch > 40 ? 0.4 : 0), 0, 0.92) * (quality > 0.8 ? 0 : 1))) {
     const s = rng.chance(0.5) ? 1 : -1;
     if (launch > 30 || rng.chance(0.4)) { spray = s * rng.range(120, 180); launch = rng.range(25, 65); }
     else spray = s * rng.range(50, 85);
     exitVelo = Math.min(exitVelo, 82);
+    quality *= 0.45;
   }
   launch = clamp(launch, -35, 78);
   if (launch > 38) exitVelo -= (launch - 38) * 0.5;

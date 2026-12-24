@@ -52,7 +52,9 @@ game.state (stable object, mutated in place, read-only to view):
   meter {active, value 0..1, target 0..1, window}   value sweeps up then back
   ball {x,y,z,visible}     live position in every phase it is visible
   pitch null or {type,mph,t,duration,plateX,plateY} (view must NOT reveal plateX/Y before arrival)
-  swing null or {type,t}   t seconds since the press; bat meets ball plane at t=0.15
+  swing null or {type,t}   swing clock; bat meets the ball at t=0.15.
+                           The user's starts at 0.08, so the ideal press is 0.07 s before the plate. err, dx, dy, aimX/Y/Z are set at the press
+  guide null or {x,y,k,timing}  aid for rookie (spot and moment) and veteran (spot only, late)
   actors [{id, role, team:'away'|'home', x, z, facing(rad, 0 = faces -z, + turns toward +x), action, actionT, hand, number}]
     roles: P C 1B 2B 3B SS LF CF RF, batter, runner. ids stable for as long as the actor is on field
     actions: idle, ready, windup (release at actionT=1.0), swing, run, field, throw, catch, celebrate

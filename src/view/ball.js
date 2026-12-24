@@ -28,9 +28,9 @@ export function createBall(scene, fenceDistance) {
   const tg = new THREE.BufferGeometry(), pa = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
   tg.setAttribute('position', pa); tg.setAttribute('a', new THREE.BufferAttribute(al, 1)); tg.setIndex(idx);
   const trail = new THREE.Mesh(tg, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { o: { value: 0.4 } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { o: { value: 0.4 }, c: { value: new THREE.Color(0.86, 0.93, 1) } },
     vertexShader: 'attribute float a; varying float v; void main(){ v=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: 'varying float v; uniform float o; void main(){ gl_FragColor=vec4(.86,.93,1.,v*o); }',
+    fragmentShader: 'varying float v; uniform float o; uniform vec3 c; void main(){ gl_FragColor=vec4(c,v*o); }',
   }));
   trail.frustumCulled = false; trail.renderOrder = 17;
 
@@ -41,7 +41,7 @@ export function createBall(scene, fenceDistance) {
   inner.renderOrder = outer.renderOrder = 4; inner.visible = outer.visible = false;
   scene.add(shadow, trail, halo, rim, ball, inner, outer);
 
-  let px = 0, py = 0, pz = 0, had = false, vx = 0, vy = 0, vz = 0, hv = 0, predictIn = 0, grounded = false, holdK = 0;
+  let px = 0, py = 0, pz = 0, had = false, vx = 0, vy = 0, vz = 0, hv = 0, predictIn = 0, grounded = false, holdK = 0, hot = 0;
   const hp = { x: 0, y: 0, z: 0 };
   const L = out.landing;
   function clearTrail() { len = 0; }
@@ -66,7 +66,7 @@ export function createBall(scene, fenceDistance) {
   const acc = { x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0 };
 
   return Object.assign(out, {
-    reset() { holdK = 0; had = false; clearTrail(); hv = 0; grounded = true; L.active = false; },
+    reset() { holdK = 0; this.heat(0); had = false; clearTrail(); hv = 0; grounded = true; L.active = false; },
     beforeStep(b) {
       if (b.visible) {
         if (had) {
@@ -91,6 +91,8 @@ export function createBall(scene, fenceDistance) {
       const k = 1 - holdK * 0.35; ball.scale.multiplyScalar(k); rim.scale.multiplyScalar(k); halo.scale.multiplyScalar(1 - holdK * 0.5);
       if (holdK > 0.4) trail.visible = false;
     },
+    /** 0 = normal pitch trail, 1 = blazing, for squared-up contact */
+    heat(k) { hot = k; trail.material.uniforms.o.value = 0.4 + 0.5 * k; trail.material.uniforms.c.value.setRGB(0.86 + 0.14 * k, 0.93 - 0.15 * k, 1 - 0.7 * k); },
     onContact() { hv = 0; grounded = false; predictIn = 4; clearTrail(); },
     onGround() { grounded = true; L.active = false; },
     /** hidden: the ball is in the catcher's glove, right under the camera */
@@ -121,7 +123,7 @@ export function createBall(scene, fenceDistance) {
             const k2 = (head - Math.min(n + 1, len - 1) + TRAIL * 2) % TRAIL;
             let dx = ax - hx[k2], dy = ay - hy[k2], dz = az - hz[k2];
             let sx = dy * vZ - dz * vY, sy = dz * vX - dx * vZ, sz = dx * vY - dy * vX;
-            const l = Math.hypot(sx, sy, sz), w = l > 1e-6 ? (r * 0.85 * (1 - i / TRAIL)) / l : 0;
+            const l = Math.hypot(sx, sy, sz), w = l > 1e-6 ? (r * (0.85 + 0.75 * hot) * (1 - i / TRAIL)) / l : 0;
             sx *= w; sy *= w; sz *= w;
             const q = i * 6;
             pos[q] = ax + sx; pos[q + 1] = ay + sy; pos[q + 2] = az + sz; pos[q + 3] = ax - sx; pos[q + 4] = ay - sy; pos[q + 5] = az - sz;

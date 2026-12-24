@@ -80,6 +80,12 @@ export function createAudio() {
       if (k > 0.65) burst('bandpass', 1500, 3, 0.22 * k, 0.16, { delay: 0.17 }); // slap back off the stands
       if (k < 0.3) burst('lowpass', 460, 1, 0.7, 0.09);
     },
+    /** Extra weight for a squared-up ball: a chest thump and a bright ring on top of the crack. */
+    barrel(k = 1) { if (!ready()) return; tone('sine', 120, 38, 0.95 * k, 0.26); burst('lowpass', 240, 1, 0.9 * k, 0.12, { buf: brown }); burst('bandpass', 2700, 2.2, 0.8 * k, 0.09); tone('triangle', 1480, 1180, 0.22 * k, 0.24); },
+    /** Mistimed contact: wood with no life in it, and a buzz in the hands. */
+    clunk(k = 1) { if (!ready()) return; burst('lowpass', 520, 2, 0.9 * k, 0.08); tone('square', 150, 105, 0.13 * k, 0.16); tone('triangle', 260, 170, 0.4 * k, 0.07); },
+    /** Nothing but air. */
+    miss() { if (ready()) { burst('bandpass', 300, 1.1, 0.7, 0.24, { to: 1100, attack: 0.05 }); burst('bandpass', 560, 1.1, 0.16, 0.7, { to: 280, attack: 0.15, delay: 0.12, rate: 0.7 }); } },
     tick() { if (ready()) { burst('bandpass', 2600, 6, 0.55, 0.03); tone('triangle', 1200, 800, 0.08, 0.03); } },
     glove(k = 0.7) { if (ready()) { burst('lowpass', 900, 1.2, 0.8 * k, 0.07, { to: 260 }); burst('bandpass', 1500, 1.5, 0.5 * k, 0.025); tone('sine', 170, 70, 0.55 * k, 0.09); } },
     whoosh() { if (ready()) burst('bandpass', 420, 1.4, 0.34, 0.16, { to: 1500, attack: 0.05 }); },

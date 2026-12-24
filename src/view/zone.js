@@ -34,6 +34,12 @@ export function createZone(scene, ZONE) {
   aim.add(ring(0.2, 0.28, rimDark, 8, 4), ring(0.215, 0.255, mint, 9, 4), ring(0, 0.035, mint, 10, 16));
   for (let i = 0; i < 4; i++) { const t = over(new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.028), mint), 9); t.position.set(Math.cos(i * Math.PI / 2) * 0.35, Math.sin(i * Math.PI / 2) * 0.35, 0); t.rotation.z = i * Math.PI / 2; aim.add(t); }
 
+  // rookie and veteran aid: a cross-hair where the pitch will cross; on rookie a ring closes on it at the moment to swing
+  const guide = new THREE.Group(); g.add(guide); guide.visible = false;
+  const cue = flat('#ffffff', 0.9), cueRing = flat('#ffffff', 0.9), closing = ring(0.94, 1, cueRing, 11);
+  for (const a of [0, Math.PI / 2]) { const m = over(new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.035), cue), 11); m.rotation.z = a; guide.add(m); }
+  guide.add(ring(0.17, 0.2, cue, 11, 32), closing);
+
   // where the last pitch crossed
   const marks = {};
   for (const k of ['strike', 'ball', 'foul']) { marks[k] = over(new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ map: callMark(k) })), 12); marks[k].visible = false; g.add(marks[k]); }
@@ -48,8 +54,15 @@ export function createZone(scene, ZONE) {
       if (!g.visible) return;
       edge.opacity = 0.9 * show; dark.opacity = 0.45 * show; thin.opacity = 0.2 * show;
       const bat = state.userRole === 'bat', live2 = state.phase === 'prePitch' || state.phase === 'windup' || state.phase === 'pitch';
-      pci.visible = bat && live2; aim.visible = !bat && live2;
+      const swung = bat && !!state.swing && state.phase === 'result'; // leave the circle up, so a miss can be compared with the ball
+      pci.visible = bat && (live2 || swung); aim.visible = !bat && live2;
       if (pci.visible) { pci.position.set(state.pci.x, state.pci.y, 0); outer.scale.setScalar(state.pci.r || 0.5); }
+      const gd = state.guide; guide.visible = bat && !!gd && state.phase === 'pitch' && !state.swing;
+      if (guide.visible) {
+        guide.position.set(gd.x, gd.y, 0); closing.visible = gd.timing;
+        const now = gd.timing && gd.k > 0.93; cue.color.set(now ? '#ffd451' : '#ffffff'); cueRing.color.copy(cue.color); cue.opacity = gd.timing ? 0.9 : 0.55;
+        closing.scale.setScalar(0.2 + (1 - gd.k) * 0.95);
+      }
       if (aim.visible) aim.position.set(state.pitchSel.aimX, state.pitchSel.aimY, 0);
       if (live) { markT += dt; const k = 1 + 0.5 * Math.exp(-markT * 14); live.scale.setScalar(k); }
     },

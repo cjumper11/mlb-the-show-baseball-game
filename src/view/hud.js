@@ -11,6 +11,7 @@ const ORD = ['', '1st', '2nd', '3rd'];
 export const ordinal = (n) => ORD[n] ?? `${n}th`;
 const rate = (id, name) => `<p><span>${name}</span><span class="nd-bar"><s data-b="${id}"></s></span><span class="nd-num" data-n="${id}"></span></p>`;
 const HINTS = {
+  rookie: 'Aim the circle at the <b>cross</b><i>|</i><b>Click</b> or <b>Space</b> when the ring closes on it',
   bat: '<b>Mouse</b> aim<i>|</i><b>Left click</b> or <b>Space</b> swing<i>|</i><b>Right click</b> or <b>Shift</b> power',
   pit: 'Pick a pitch and <b>aim with the mouse</b>. <b>Click</b> to start the meter, <b>click again</b> in the band',
 };
@@ -46,8 +47,8 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
   const B = card(bat), P = card(pit), today = $(bat, '.td'), order = $(bat, '.od'), fat = $(pit, '.nd-fat'), fatBar = $(fat, 's'), pc = $(pit, '.pc');
 
   const dock = el('<div class="nd-dock"></div>', hud);
-  const time = el('<div class="nd-time nd-panel" hidden><div class="w"><span></span><small class="nd-num"></small></div><div class="nd-gauge"><div class="ok"></div><div class="pt"></div></div><div class="lb"><span>Early</span><span>Good</span><span>Late</span></div></div>', dock);
-  const tw = $(time, '.w span'), tms = $(time, '.w small'), tpt = $(time, '.pt');
+  const time = el('<div class="nd-time nd-panel" hidden><div class="w"><span></span><small class="nd-num"></small></div><div class="nd-gauge"><div class="ok"></div><div class="pt"></div></div><div class="lb"><span>Early</span><span>Good</span><span>Late</span></div><div class="why"></div></div>', dock);
+  const tw = $(time, '.w span'), tms = $(time, '.w small'), tpt = $(time, '.pt'), twhy = $(time, '.why');
   const hint = el('<div class="nd-hint nd-panel" hidden></div>', dock);
   const cons = el(`<div class="nd-cons" hidden><div class="nd-pitches"></div>
     <div class="nd-meter nd-panel"><div class="cap"><span></span><span>Accuracy</span></div><div class="nd-track"><div class="fill"></div><div class="win"></div><div class="tgt"></div><div class="pin"></div></div></div></div>`, dock);
@@ -88,9 +89,20 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
       rdist.forEach((n) => show(n, dist != null)); if (dist != null) text(rdd[2], `${Math.round(dist)} ft`);
       readOff = now + 6;
     },
-    timing(label, ms) {
-      text(tw, { early: 'Early', good: 'Good timing', late: 'Late' }[label] ?? label); text(tms, ms == null ? '' : `${Math.abs(Math.round(ms))} ms`);
-      tpt.style.left = `${50 + clamp((ms ?? 0) / 145, -1, 1) * 48}%`; timeOff = now + 2.1;
+    /** e: contact or call event with timing, timingMs and aim. Says what was wrong, timing first, then aim. */
+    timing(e, kind) {
+      const ms = e.timingMs ?? 0, far = Math.abs(ms) > 70, a = e.aim;
+      const best = kind === 'contact' && (e.quality ?? 0) > 0.8 && Math.abs(ms) <= 20;
+      const label = best ? 'Perfect' : e.timing === 'good' ? (Math.abs(ms) <= 12 ? 'Right on time' : 'Good timing') : `${far ? 'Way too' : 'Too'} ${e.timing}`;
+      let why = '';
+      if (a) {
+        const inches = (v) => `${Math.max(1, Math.round(Math.abs(v) * 12))} in`;
+        why = a.off < 0.5 ? 'Aim was on the ball' : Math.abs(a.dy) >= Math.abs(a.dx) ? `Aimed ${inches(a.dy)} too ${a.dy > 0 ? 'low' : 'high'}` : `Aimed ${inches(a.dx)} too far ${a.dx > 0 ? 'left' : 'right'}`;
+      }
+      const blame = !best && a && a.off > 1 && e.timing === 'good'; // timing was fine, so lead with the aim
+      text(tw, blame ? why : label); text(tms, blame ? '' : `${Math.abs(Math.round(ms))} ms`); text(twhy, blame ? label : why);
+      time.className = `nd-time nd-panel ${best ? 'best' : blame ? 'aim' : e.timing}`; void time.offsetWidth; cls(time, 'pop', true);
+      tpt.style.left = `${50 + clamp(ms / 145, -1, 1) * 48}%`; timeOff = now + (best ? 1.8 : 2.4);
     },
     callout(title, detail, style, colour, seconds = 1.6) {
       text(ct, title); text(cd, detail ?? ''); show(cd, !!detail);
@@ -134,8 +146,8 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
         text(cap, m.active ? 'Click in the band' : !pre ? 'Delivered' : queued ? 'Getting set' : 'Click or Space to start');
       }
       const wantTime = now < timeOff; show(time, wantTime);
-      const teach = !wantTime && ((user === 'bat' && live && seenBat < 4) || (user === 'pitch' && pre && seenPit < 2));
-      if (teach) setHint(user === 'bat' ? 'bat' : 'pit');
+      const teach = !wantTime && ((user === 'bat' && live && seenBat < 8) || (user === 'pitch' && pre && seenPit < 2));
+      if (teach) setHint(user === 'bat' ? (s.difficulty === 'rookie' && seenBat % 2 === 0 ? 'rookie' : 'bat') : 'pit');
       show(hint, teach);
       cls(read, 'on', now < readOff); cls(call, 'on', now < callOff);
       show(skip, s.phase === 'result' && s.phaseT > 0.7 && !wantTime);

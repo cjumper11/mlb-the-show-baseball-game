@@ -10,7 +10,7 @@ import { simulateFlight } from '../src/game/flight.js';
 import { season, USERS } from './autoplay.js';
 
 const swing = (rng, batter, o = {}) => resolveSwing({
-  err: 0, dx: 0, dy: 0, radius: userPciRadius(DIFFICULTY.veteran, batter), window: timingWindow(DIFFICULTY.veteran, batter),
+  err: 0, dx: 0, dy: 0, radius: userPciRadius(DIFFICULTY.veteran, batter), window: timingWindow(DIFFICULTY.veteran.window, batter),
   kind: 'normal', batter, ballX: 0, ballY: 2.5, rng, ...o,
 });
 const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -49,7 +49,7 @@ test('a perfect swing is usually hit hard; a far-off one always misses; power tr
     assert.ok(c.filter((x) => x.exitVelo > 88).length > 200, batter.name);
     const p = Array.from({ length: 300 }, () => swing(rng, batter, { kind: 'power' }));
     assert.ok(avg(p.map((x) => x.exitVelo)) > avg(c.map((x) => x.exitVelo)) + 4);
-    assert.equal(swing(rng, batter, { err: -0.12 }).hit, false);
+    assert.equal(swing(rng, batter, { err: -0.13 }).hit, false);
     assert.equal(swing(rng, batter, { dx: 1.6 }).hit, false);
   }
 });
@@ -78,8 +78,29 @@ test('mashing swing on every step fails, and windup presses do not use up the sw
 });
 
 test('repeating one pitch in one spot is punished more than mixing', () => {
-  const same = season({ games: 40, difficulty: 'veteran', user: USERS.competent, pitchPlan: () => ({ type: 'fastball', x: 0.3, y: 2.3 }) });
-  const mixed = season({ games: 40, difficulty: 'veteran', user: USERS.competent });
+  const same = season({ games: 40, difficulty: 'veteran', user: USERS.average, pitchPlan: () => ({ type: 'fastball', x: 0.3, y: 2.3 }) });
+  const mixed = season({ games: 40, difficulty: 'veteran', user: USERS.average });
   console.log(`# CPU batting vs repeated fastball ${same.home.avg.toFixed(3)} (${same.home.runsPerGame.toFixed(2)} R/G), vs mix ${mixed.home.avg.toFixed(3)} (${mixed.home.runsPerGame.toFixed(2)} R/G)`);
   assert.ok(same.home.avg > mixed.home.avg + 0.05 && same.home.runsPerGame > mixed.home.runsPerGame);
+});
+
+test('a well-timed, well-aimed swing is rewarded: never a random dud', () => {
+  const rng = createRng(21), { away } = createTeams();
+  for (const batter of away.batters) for (let i = 0; i < 300; i++) {
+    const c = swing(rng, batter, { err: rng.range(-0.012, 0.012), dx: rng.range(-0.08, 0.08), dy: rng.range(-0.08, 0.08) });
+    assert.ok(c.hit && c.quality > 0.8 && c.exitVelo > 80, `${batter.name} ${c.exitVelo} ${c.quality}`);
+  }
+});
+
+test('clicking as the ball arrives, or slightly after, still swings; aim locks at the click', () => {
+  let tried = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = createGame({ seed, difficulty: 'rookie' }), s = g.state;
+    while (s.phase !== 'pitch') g.update(STEP);
+    while (s.pitch.t < s.pitch.duration + 0.01) g.update(STEP);
+    if (s.phase !== 'pitch') continue;
+    g.input.setPci(0.5, 2.5); g.input.swing('normal'); assert.ok(s.swing); tried++;
+    g.input.setPci(-1, 1); assert.equal(s.pci.x, 0.5);
+  }
+  assert.ok(tried >= 10);
 });

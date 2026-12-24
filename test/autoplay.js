@@ -1,16 +1,18 @@
 // Headless scripted user. Uses only the public contract plus the true plate location (blurred by skill).
 import { createGame, ZONE } from '../src/game/index.js';
 import { createRng } from '../src/game/rng.js';
-import { STEP } from '../src/game/constants.js';
+import { STEP, USER_LEAD } from '../src/game/constants.js';
 
+// Modelled on people: clicks land late and scatter, aim and pitch recognition are imperfect.
+// timing and bias in seconds, place and eye in feet, meter as a share of the sweep.
 export const USERS = {
-  novice: { timing: 0.045, place: 0.5, eye: 0.5, meter: 0.09 },
-  competent: { timing: 0.03, place: 0.32, eye: 0.25, meter: 0.045 },
-  expert: { timing: 0.015, place: 0.17, eye: 0.13, meter: 0.025 },
+  newcomer: { timing: 0.05, bias: 0.02, place: 0.5, eye: 0.45, meter: 0.08 },
+  average: { timing: 0.037, bias: 0.01, place: 0.37, eye: 0.33, meter: 0.05 },
+  skilled: { timing: 0.022, bias: 0, place: 0.24, eye: 0.2, meter: 0.03 },
 };
 const PITCHES = ['fastball', 'curveball', 'slider', 'changeup'];
 
-export function playGame({ seed, difficulty = 'veteran', user = USERS.competent, innings = 3, onStep, onEvent, pitchPlan, maxSeconds = 7200 }) {
+export function playGame({ seed, difficulty = 'veteran', user = USERS.average, innings = 3, onStep, onEvent, pitchPlan, maxSeconds = 7200 }) {
   const game = createGame({ seed, difficulty, innings });
   const s = game.state, rng = createRng(seed * 7919 + 13);
   let seen = null, plan = null, meterStop = null, steps = 0;
@@ -23,7 +25,7 @@ export function playGame({ seed, difficulty = 'veteran', user = USERS.competent,
         const inside = px > ZONE.left - 0.1 && px < ZONE.right + 0.1 && py > ZONE.bottom - 0.1 && py < ZONE.top + 0.1;
         const p = inside ? (s.strikes === 2 ? 0.95 : s.balls === 3 && s.strikes === 0 ? 0.1 : 0.66) : s.strikes === 2 ? 0.22 : 0.12;
         if (rng.chance(p)) plan = {
-          t: seen.duration - 0.15 + rng.gauss(user.timing), kind: s.strikes < 2 && s.batter.power > 70 && rng.chance(0.4) ? 'power' : 'normal',
+          t: seen.duration - USER_LEAD + (user.bias ?? 0) + rng.gauss(user.timing), kind: s.strikes < 2 && s.batter.power > 70 && rng.chance(0.4) ? 'power' : 'normal',
           x: seen.plateX + rng.gauss(user.place), y: seen.plateY + rng.gauss(user.place),
         };
       }
@@ -55,10 +57,13 @@ function mixPitch(s, rng) {
 /** Totals over many games, for one difficulty and skill. */
 export function season({ games, difficulty, user, seed0 = 1, pitchPlan, onStep, innings }) {
   const blank = () => ({ ab: 0, h: 0, r: 0, bb: 0, k: 0, hr: 0, pitches: 0 });
-  const t = { games: 0, wins: 0, away: blank(), home: blank(), results: {}, calls: {}, seconds: 0, evs: [] };
+  const t = { games: 0, wins: 0, away: blank(), home: blank(), results: {}, calls: {}, seconds: 0, evs: [], contacts: [] };
+  let contact = null;
   for (let i = 0; i < games; i++) {
     const g = playGame({ seed: seed0 + i, difficulty, user, pitchPlan, onStep, innings, onEvent: (e, s) => {
       const side = s.half === 'top' ? 'away' : 'home';
+      if (e.type === 'contact') contact = [e.exitVelo, e.launchAngle];
+      if (e.type === 'hitResult' && side === 'away') t.contacts.push(contact);
       if (e.type === 'hitResult') { const k = side + ' ' + e.text; t.results[k] = (t.results[k] ?? 0) + 1; t.evs.push([side, e.exitVelo, e.distance]); }
       if (e.type === 'call') { const k = side + ' ' + e.call; t.calls[k] = (t.calls[k] ?? 0) + 1; }
     } });
