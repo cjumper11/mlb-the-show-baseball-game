@@ -65,7 +65,7 @@ export function createTouch(root, { onPress, onEnable }) {
       show(box, on && playing && !!s && s.phase !== 'inPlay' && s.phase !== 'halfBreak');
       if (!on || !s) return;
       const bat = s.userRole === 'bat', m = s.meter, live = s.phase === 'prePitch' || s.phase === 'windup' || s.phase === 'pitch';
-      show(pow, bat && live);
+      show(pow, bat && live && !s.derby);
       cls(main, 'throw', !bat);
       if (!live) { text(word, 'Next'); text(sub, ''); cls(main, 'wait', false); show(tip, false); return; }
       text(word, bat ? 'Swing' : m.active ? 'Stop' : 'Throw');

@@ -17,6 +17,7 @@ import { createInput } from './input.js';
 import { createQuality } from './quality.js';
 import { TOUCH_CSS, createTouch } from './touch.js';
 import { REPLAY_CSS, createReplay } from './replay.js';
+import { DERBY_CSS, createDerbyHud } from './derby.js';
 
 const STEP = 1 / 120, CUT = 0.16, REPLAY_AT = 2.3;
 const DEFAULT_PITCHES = [['fastball', 'Fastball'], ['curveball', 'Curveball'], ['slider', 'Slider'], ['changeup', 'Changeup']].map(([id, name], i) => ({ id, name, key: String(i + 1) }));
@@ -28,7 +29,7 @@ export function createView(container, { constants }) {
   const nameOf = (id) => pitchTypes.find((p) => p.id === id)?.name ?? '';
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS;
+  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS + DERBY_CSS;
   const canvas = el('<canvas class="nd-canvas" aria-label="Baseball field"></canvas>', container);
   const veil = el('<div class="nd-veil"></div>', container);
   const ui = el('<div class="nd"></div>', container);
@@ -71,6 +72,7 @@ export function createView(container, { constants }) {
     pitchTypes, onPitch: (id) => { audio.unlock(); game?.input.selectPitch(id); audio.ui(); }, onPause: () => view.onPause?.(), onMute: mute,
   });
   hud.setMuted(audio.muted);
+  const derbyHud = createDerbyHud(ui);
   const replay = createReplay(ui, { players, ball, cam, fx, audio, hud, onParty: () => stadium.cheer(1) });
   const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
   const input = createInput(canvas, {
@@ -95,7 +97,7 @@ export function createView(container, { constants }) {
   scene.traverse((o) => { const t = o.material?.map; if (t) renderer.initTexture(t); });
 
   function resetVisuals() {
-    replay.reset(); players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
+    derbyHud.close(); derbyHud.update(null); replay.reset(); players.clear(); ball.reset(); fx.reset(); zone.clearCall(); hud.reset(); panels.closeAll();
     view.timeScale = 1; slowT = 0; overT = 0; steps = 0; clock = 0; lastPhase = lastRole = ''; paused = false;
     hit = lastPitch = null; prevMeter = 0; inGlove = homer = queued = false; cutT = 0;
     audio.duck(false);
@@ -175,7 +177,7 @@ export function createView(container, { constants }) {
           break;
         case 'homeRun': {
           const t = s.half === 'top' ? s.teams.away : s.teams.home;
-          homer = true; if (userBats && hit) replay.homer(hit, e.distance);
+          homer = true; if (userBats && hit && !s.derby) replay.homer(hit, e.distance);
           hud.callout('Home run', e.distance ? `${Math.round(e.distance)} feet` : '', 'hr', t.primary, 6);
           if (hit) hud.hitRead(hit.exitVelo, hit.launchAngle, e.distance);
           slow(0.45, 0.9, 0.7); audio.cheer(1, 5); stadium.cheer(1); audio.sting('homer'); fx.fireworks(t.primary);
@@ -200,7 +202,7 @@ export function createView(container, { constants }) {
     } else if (ph !== 'result' && ph !== 'inPlay') hud.clearCallout();
     if (ph === 'halfBreak') { zone.clearCall(); hud.clearSwing(); } // the last swing must not hang over the mound
     if (ph === 'halfBreak') panels.inningBreak(s, skip); else if (panels.hasBreak) panels.inningBreak(null);
-    if (ph === 'result' && homer && !reduced) { cutT = CUT * 2; cutTo = 'trot'; }
+    if (ph === 'result' && homer && !reduced && !s.derby) { cutT = CUT * 2; cutTo = 'trot'; }
     if (ph === 'prePitch' || ph === 'halfBreak') { cutTo = 'home'; cutT = cam.mode === 'trot' || (cam.mode === 'play' && (reduced || cam.distanceHome > 90)) ? CUT * 2 : 0; }
     if (ph === 'prePitch') {
       queued = false; if (hit) { hit = null; hud.clearRead(); }
@@ -270,11 +272,11 @@ export function createView(container, { constants }) {
       hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
 
       const nowPlaying = !paused && !panels.blocking && s.phase !== 'gameOver';
-      touch.update(s, nowPlaying);
+      touch.update(s, nowPlaying); derbyHud.update(s);
       if (nowPlaying !== playing) { playing = nowPlaying; input.setEnabled(playing); }
       const live = playing && (s.phase === 'prePitch' || s.phase === 'windup' || s.phase === 'pitch');
       cls(canvas, 'bat', live && s.userRole === 'bat'); cls(canvas, 'aim', live && s.userRole === 'pitch');
-      if (s.phase === 'gameOver') { overT += dt; if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu()); }
+      if (s.phase === 'gameOver') { overT += dt; if (s.derby) { if (overT > 0.9) derbyHud.finish(s, () => view.onRematch?.(), () => showMenu(), (k) => audio.ui(k)); } else if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu()); }
     } else cam.update(frameDt, null, ball, null, false);
     fx.update(dt); stadium.update(uiClock, dt, reduced);
     quality.frame(frameDt, !s || (s.phase !== 'pitch' && s.phase !== 'windup'));

@@ -40,11 +40,12 @@ export function createPanels(root, { audio, onQuality, onSound, getSettings }) {
   };
   const title = el(`<div class="nd-title" hidden><div data-p="main"><h1>Night<span>Duel</span></h1><p class="lead">Three innings under the lights. You bat first, then take the mound.</p>
     <div class="nd-diff"><button data-v="rookie"><u></u><b>Rookie</b><span>Shows where and when to swing</span></button><button data-v="veteran"><u></u><b>Veteran</b><span>Faster, with a late hint of the spot</span></button><button data-v="legend"><u></u><b>Legend</b><span>No help, fast and sharp</span></button></div>
-    <div class="nd-row"><button class="nd-btn go" data-k="play">Play ball</button><button class="nd-btn" data-k="how">How to play</button></div><div class="nd-set">${QUALITY}${SOUND}</div></div>
+    <div class="nd-row"><button class="nd-btn go" data-k="play">Play ball</button><button class="nd-btn" data-k="derby">Home run derby</button><button class="nd-btn" data-k="how">How to play</button></div><div class="nd-set">${QUALITY}${SOUND}</div></div>
     <div data-p="how" hidden class="nd-box" style="width:max-content"><h2>How to play</h2><p class="sub">Win the duel with timing and location.</p><div data-k="howtext">${HOW}</div><button class="nd-btn go" data-k="back">Got it</button></div></div>`, root);
   const main = $(title, '[data-p=main]'), how = $(title, '[data-p=how]');
   choice($(title, '.nd-diff'), (v) => { diff = v; storage.set('difficulty', v); audio.ui(); })(diff);
   $(title, '[data-k=play]').addEventListener('click', () => { audio.unlock(); audio.ui('ok'); onStart?.({ difficulty: diff }); });
+  $(title, '[data-k=derby]').addEventListener('click', () => { audio.unlock(); audio.ui('ok'); onStart?.({ difficulty: diff, mode: 'derby' }); });
   $(title, '[data-k=how]').addEventListener('click', () => { audio.ui(); show(main, false); show(how, true); $(how, 'button').focus(); });
   $(title, '[data-k=back]').addEventListener('click', () => { audio.ui(); show(how, false); show(main, true); $(title, '[data-k=how]').focus(); });
   settings(title);
