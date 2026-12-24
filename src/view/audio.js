@@ -32,15 +32,20 @@ function fillCrowd(out, noise, rate) {
 }
 
 export function createAudio() {
-  let ctx = null, master, bedGain, riseGain, riseFilter, riseAt = 0, hush = 1, roarGain, roarFilter, organBus, noise, brown, crowd, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
+  let ctx = null, master, park, bedGain, riseGain, riseFilter, riseAt = 0, hush = 1, roarGain, roarFilter, organBus, noise, brown, crowd, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
 
   function init() {
     if (ctx) { if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume()?.catch?.(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try { ctx = new AC(); } catch { return; }
-    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.connect(ctx.destination);
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5;
+    // The compressor lets the first instant of a hard hit through, so peaks are rounded off here instead of clipping.
+    const round = ctx.createWaveShaper(), curve = new Float32Array(2049);
+    for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 2, m = Math.abs(x); curve[i] = Math.sign(x) * (m < 0.7 ? m : 0.7 + 0.28 * Math.tanh((m - 0.7) / 0.28)); }
+    round.curve = curve; const half = ctx.createGain(); half.gain.value = 0.5; comp.connect(half).connect(round).connect(ctx.destination);
     master = ctx.createGain(); master.gain.value = muted ? 0 : 0.9; master.connect(comp);
+    park = ctx.createGain(); park.connect(master); // the crowd's bed and rise, which make room for the bat
     const len = ctx.sampleRate * 4;
     noise = ctx.createBuffer(1, len, ctx.sampleRate); brown = ctx.createBuffer(1, len, ctx.sampleRate);
     const a = noise.getChannelData(0), b = brown.getChannelData(0);
@@ -52,7 +57,7 @@ export function createAudio() {
     const loop = (buf, rate, offset) => { const n = ctx.createBufferSource(); n.buffer = buf; n.loop = true; n.loopEnd = 4 - 2000 / ctx.sampleRate; n.playbackRate.value = rate; n.start(0, offset); return n; };
     const filt = (type, f, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
     // crowd bed: low murmur, voices, and a slow swell between them
-    bedGain = ctx.createGain(); bedGain.gain.value = 0; bedGain.connect(master);
+    bedGain = ctx.createGain(); bedGain.gain.value = 0; bedGain.connect(park);
     loop(brown, 0.8, 0).connect(filt('lowpass', 420, 0.3)).connect(bedGain);
     const voices = ctx.createGain(); voices.gain.value = 0.5;
     loop(crowd, 0.92, 1).connect(voices); voices.connect(bedGain);
@@ -64,7 +69,7 @@ export function createAudio() {
     loop(noise, 1, 0.4).connect(filt('bandpass', 760, 0.9)).connect(body).connect(roarGain);
     // the crowd rising with a ball in the air
     riseGain = ctx.createGain(); riseGain.gain.value = 0; riseFilter = filt('lowpass', 700, 0.3);
-    loop(crowd, 1.13, 1.7).connect(riseFilter); riseFilter.connect(riseGain).connect(master);
+    loop(crowd, 1.13, 1.7).connect(riseFilter); riseFilter.connect(riseGain).connect(park);
     organBus = ctx.createGain(); organBus.gain.value = 0.1;
     const lp = filt('lowpass', 2300, 0.4), dl = ctx.createDelay(0.5), fb = ctx.createGain(); dl.delayTime.value = 0.17; fb.gain.value = 0.32;
     organBus.connect(lp); lp.connect(master); lp.connect(dl); dl.connect(fb); fb.connect(dl); fb.connect(master);
@@ -83,6 +88,11 @@ export function createAudio() {
     o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + decay);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
     o.connect(g).connect(master); o.start(t); o.stop(t + decay + 0.03);
+  }
+  /** The crowd drops for a moment so the result of a swing is heard, then comes back. */
+  function clear(to, hold) {
+    const t = ctx.currentTime, g = park.gain;
+    g.cancelScheduledValues(t); g.setTargetAtTime(to, t, 0.008); g.setTargetAtTime(1, t + hold, 0.16);
   }
   function setBed(v) { bedLevel = v; if (ctx) bedGain.gain.setTargetAtTime((ducked ? v * 0.25 : v) * hush, ctx.currentTime, 0.45); }
 
@@ -105,7 +115,7 @@ export function createAudio() {
     duck(v) { ducked = v; setBed(bedLevel); if (ctx && v) roarGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1); },
     crack(q) {
       if (!ready()) return;
-      const k = clamp(q, 0, 1);
+      const k = clamp(q, 0, 1); clear(0.45, 0.12);
       // A real solid hit is a half-millisecond knock centred near 500 Hz with almost no ring, so the weight sits at 500 to 1000 Hz and dies fast.
       burst('highpass', 2600, 0.7, 0.5 + k * 0.5, 0.008);
       burst('bandpass', 620 + k * 240, 1.4, 2.2 + k * 1.6, 0.022 + k * 0.012);
@@ -118,9 +128,9 @@ export function createAudio() {
     /** Extra weight for a squared-up ball: a chest thump and a bright ring on top of the crack. */
     barrel(k = 1) { if (!ready()) return; tone('sine', 120, 38, 0.95 * k, 0.26); burst('lowpass', 240, 1, 0.9 * k, 0.12, { buf: brown }); burst('bandpass', 2700, 2.2, 0.8 * k, 0.09); tone('triangle', 1480, 1180, 0.22 * k, 0.24); },
     /** Mistimed contact: wood with no life in it, and a buzz in the hands. */
-    clunk(k = 1) { if (!ready()) return; burst('lowpass', 520, 2, 0.9 * k, 0.08); tone('square', 150, 105, 0.13 * k, 0.16); tone('triangle', 260, 170, 0.4 * k, 0.07); },
+    clunk(k = 1) { if (!ready()) return; clear(0.3, 0.22); burst('lowpass', 520, 2, 1.7 * k, 0.08); tone('square', 150, 105, 0.22 * k, 0.2); tone('triangle', 260, 170, 0.8 * k, 0.08); },
     /** Nothing but air. */
-    miss() { if (ready()) { burst('bandpass', 300, 1.1, 0.7, 0.24, { to: 1100, attack: 0.05 }); burst('bandpass', 560, 1.1, 0.16, 0.7, { to: 280, attack: 0.15, delay: 0.12, rate: 0.7 }); } },
+    miss() { if (ready()) { clear(0.25, 0.3); burst('bandpass', 420, 1.1, 1.9, 0.24, { to: 1900, attack: 0.05 }); burst('bandpass', 560, 1.1, 0.4, 0.7, { to: 280, attack: 0.15, delay: 0.12, rate: 0.7 }); } },
     tick() { if (ready()) { burst('bandpass', 2600, 6, 0.55, 0.03); tone('triangle', 1200, 800, 0.08, 0.03); } },
     glove(k = 0.7) { if (ready()) { burst('lowpass', 900, 1.2, 0.8 * k, 0.07, { to: 260 }); burst('bandpass', 1500 + 500 * Math.max(0, k - 0.7), 1.5, 0.5 * k, 0.025); tone('sine', 170, 70, 0.55 * k, 0.09); } },
     whoosh() { if (ready()) burst('bandpass', 420, 1.4, 0.34, 0.16, { to: 1500, attack: 0.05 }); },
