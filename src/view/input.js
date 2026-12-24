@@ -95,7 +95,6 @@ export function createInput(canvas, { camera, audio, onPause, onMute, onSkip, on
   canvas.parentElement.addEventListener('contextmenu', noMenu);
 
   return {
-    get device() { return touching ? 'touch' : 'mouse'; },
     attach(g) { game = g; for (const k in spot) { spot[k].x = 0; spot[k].y = 2.5; } },
     setEnabled(v) { enabled = v; if (v) aim(); },
     /** From the on-screen buttons. */

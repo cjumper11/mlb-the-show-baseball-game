@@ -10,7 +10,7 @@ export const MOMENTS_CSS = `
 .nd-mlist span.t,.nd-mlist span.g{display:block;font-weight:600;line-height:1.3;margin-top:.2em}.nd-mlist span.t{color:var(--dim)}.nd-mlist span.g{font-weight:700;color:#dfe7f3}
 .nd-goal{position:absolute;left:1.2em;top:7.1em;padding:.35em .75em .4em;font-weight:700}.nd-goal span{color:var(--gold);margin-right:.45em}
 .nd-mend .nd-stars{font-size:3em;margin:0 0 .3em}
-.nd.tall .nd-moments{width:auto}.nd.tall .nd-mlist{grid-template-columns:1fr}.nd.tall .nd-goal{left:1em;top:8.6em}
+.nd.tall .nd-moments{width:auto}.nd.tall .nd-mlist{grid-template-columns:1fr}.nd.tall .nd-goal{left:1em;top:10.4em}.nd.touch.flat .nd-goal{top:10.4em}
 `;
 const RANK = { rookie: 1, veteran: 2, legend: 3 }, LEVEL = ['', 'Rookie', 'Veteran', 'Legend'];
 const best = (id) => Math.min(3, +storage.get('moment.' + id, 0) || 0);

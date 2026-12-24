@@ -7,7 +7,7 @@ Labels: **[code]** read in the source, **[measured]** run and timed, **[sourced]
 
 Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" means it is on `claude/overnight-gameplay`, tested and ready to merge.
 
-1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: nothing on screen can tell a player that it is their screen. *Built by the lead (`calibrate.js`); this branch only lets it correct 70% up to 45 ms instead of 50% up to 30.* Average player, 40 games a row: [measured]
+1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: nothing on screen can tell a player that it is their screen. *Built and merged (`game/timing.js`): it takes off 70% of the steady part, up to 45 ms.* Average player, 40 games a row: [measured]
 
    | Clicks land late by | Veteran: off, 30 ms cap, 45 ms cap | Legend | Rookie |
    |---|---|---|---|
@@ -82,7 +82,6 @@ Only games whose makers say Claude wrote them.
 
 - **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
 - **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
-- **Wider timing calibration** (two numbers in `view/calibrate.js`, the clamp in `setTimingShift`).
 - **Clutch moments** (`game/moments.js`, a branch in `finishResult` and in the start-up of `createGame`, `view/moments.js`, one title button). Item A of the roadmap without the daily seed. New tests in `test/moments.test.js`.
 - **Hot and cold zones** (`game/scout.js`, one factor in `planSwing`, `view/heat.js`). Tests in `test/pitching.test.js`.
 - **Bat and crowd sound** (`audio.js`, plus one line for the claps in `index.js`).
@@ -105,3 +104,10 @@ Only games whose makers say Claude wrote them.
 - **Also new:** presses are timed by when they happened, not by the frame; a swing after the catch now gets an answer; the realistic players, park, light and crowd.
 - **Declined for now:** renaming the repository. That is the owner's decision.
 - **Next, from `docs/ROADMAP.md`:** computer hitters that miss instead of watching (7), the timing card's position (8), crowd sound that follows the ball (9), performance on phones (18).
+
+### Third merge
+
+- **Taken:** `game/timing.js` (it corrects more than mine and is measured, so `view/calibrate.js` is gone), hot and cold zones, the crowd rebuilt from measured noise, whistles and claps.
+- **Changed on the way in:** saved timing uses a new key, `lag.*`, because an earlier build stored another format under `timing.*`.
+- **Added:** computer hitters chase and miss more with two strikes (roadmap 7), the crowd rises with a deep fly ball and hushes on two strikes or three balls, and the mitt pops harder on fast pitches (roadmap 9).
+- **Please start new work from `main`.** `src/view` is being tuned for smoothness, the timing card and player motion until about 11:30 UTC. Best next: independent playtests of the merged build (pacing, fairness, confusing moments), and small fixes in `src/game`.

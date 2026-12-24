@@ -6,7 +6,7 @@ export const MOMENTS = Object.freeze([
   { id: 'comeback', name: 'Three runs back', text: 'Your last turn at bat, and you trail by three.', goal: 'tie', ask: 'Score three to tie it', half: 'top', inning: 3, outs: 0, on: [0, 0, 0], score: [1, 4], up: 0 },
   { id: 'deep', name: 'Swing for it', text: 'Nobody out and the heart of your order is due up.', goal: 'homer', ask: 'Hit a home run this inning', half: 'top', inning: 2, outs: 0, on: [0, 0, 0], score: [0, 0], up: 2 },
   { id: 'closer', name: 'Close it out', text: 'Bottom of the third, up by one, with a runner on third and one out.', goal: 'hold', ask: 'Keep the lead', half: 'bottom', inning: 3, outs: 1, on: [0, 0, 1], score: [4, 3], up: 4, tired: 0.35 },
-  { id: 'jam', name: 'Out of the jam', text: 'Bases loaded, nobody out, and a lead of two.', goal: 'hold', ask: 'Get three outs and keep the lead', half: 'bottom', inning: 3, outs: 0, on: [1, 1, 1], score: [5, 3], up: 6, tired: 0.2 },
+  { id: 'jam', name: 'Out of the jam', text: 'Bases loaded, nobody out in the last inning, and a lead of two.', goal: 'hold', ask: 'Keep the lead', half: 'bottom', inning: 3, outs: 0, on: [1, 1, 1], score: [5, 3], up: 6, tired: 0.2 },
   { id: 'whiffs', name: 'Strike them out', text: 'Bottom of the first against the top of their order.', goal: 'strikeouts', need: 2, ask: 'Strike out two this inning', half: 'bottom', inning: 1, outs: 0, on: [0, 0, 0], score: [1, 0], up: 0 },
 ]);
 export const momentById = (id) => MOMENTS.find((m) => m.id === id) ?? MOMENTS[0];

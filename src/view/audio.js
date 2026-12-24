@@ -32,7 +32,7 @@ function fillCrowd(out, noise, rate) {
 }
 
 export function createAudio() {
-  let ctx = null, master, bedGain, roarGain, roarFilter, organBus, noise, brown, crowd, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
+  let ctx = null, master, bedGain, riseGain, riseFilter, riseAt = 0, hush = 1, roarGain, roarFilter, organBus, noise, brown, crowd, muted = storage.get('muted', '0') === '1', ducked = false, bedLevel = 0;
 
   function init() {
     if (ctx) { if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume()?.catch?.(() => {}); return; }
@@ -62,6 +62,9 @@ export function createAudio() {
     const lots = ctx.createGain(), body = ctx.createGain(); lots.gain.value = 0.9; body.gain.value = 0.35;
     loop(crowd, 1.06, 2.2).connect(roarFilter); loop(crowd, 1.21, 0.6).connect(roarFilter); roarFilter.connect(lots).connect(roarGain); // two loops of different length, so it never repeats audibly
     loop(noise, 1, 0.4).connect(filt('bandpass', 760, 0.9)).connect(body).connect(roarGain);
+    // the crowd rising with a ball in the air
+    riseGain = ctx.createGain(); riseGain.gain.value = 0; riseFilter = filt('lowpass', 700, 0.3);
+    loop(crowd, 1.13, 1.7).connect(riseFilter); riseFilter.connect(riseGain).connect(master);
     organBus = ctx.createGain(); organBus.gain.value = 0.1;
     const lp = filt('lowpass', 2300, 0.4), dl = ctx.createDelay(0.5), fb = ctx.createGain(); dl.delayTime.value = 0.17; fb.gain.value = 0.32;
     organBus.connect(lp); lp.connect(master); lp.connect(dl); dl.connect(fb); fb.connect(dl); fb.connect(master);
@@ -81,7 +84,7 @@ export function createAudio() {
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
     o.connect(g).connect(master); o.start(t); o.stop(t + decay + 0.03);
   }
-  function setBed(v) { bedLevel = v; if (ctx) bedGain.gain.setTargetAtTime(ducked ? v * 0.25 : v, ctx.currentTime, 0.6); }
+  function setBed(v) { bedLevel = v; if (ctx) bedGain.gain.setTargetAtTime((ducked ? v * 0.25 : v) * hush, ctx.currentTime, 0.45); }
 
   let stingUntil = 0;
   return {
@@ -89,6 +92,16 @@ export function createAudio() {
     get muted() { return muted; },
     toggleMute() { muted = !muted; storage.set('muted', muted ? '1' : '0'); if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.02); return muted; },
     bed: setBed,
+    /** The park holds its breath: k = 1 is normal, lower is quieter. */
+    hush(k) { if (k !== hush) { hush = k; setBed(bedLevel); } },
+    /** 0..1, called every frame while a ball is in play: the crowd gets up as it carries. */
+    rise(k) {
+      if (!ctx) return;
+      const v = ducked ? 0 : k;
+      if (Math.abs(v - riseAt) < 0.03 && !(v === 0 && riseAt > 0)) return;
+      riseAt = v; const t = ctx.currentTime;
+      riseGain.gain.setTargetAtTime(0.5 * v, t, v ? 0.18 : 0.3); riseFilter.frequency.setTargetAtTime(700 + 2200 * v, t, 0.25);
+    },
     duck(v) { ducked = v; setBed(bedLevel); if (ctx && v) roarGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1); },
     crack(q) {
       if (!ready()) return;
@@ -109,7 +122,7 @@ export function createAudio() {
     /** Nothing but air. */
     miss() { if (ready()) { burst('bandpass', 300, 1.1, 0.7, 0.24, { to: 1100, attack: 0.05 }); burst('bandpass', 560, 1.1, 0.16, 0.7, { to: 280, attack: 0.15, delay: 0.12, rate: 0.7 }); } },
     tick() { if (ready()) { burst('bandpass', 2600, 6, 0.55, 0.03); tone('triangle', 1200, 800, 0.08, 0.03); } },
-    glove(k = 0.7) { if (ready()) { burst('lowpass', 900, 1.2, 0.8 * k, 0.07, { to: 260 }); burst('bandpass', 1500, 1.5, 0.5 * k, 0.025); tone('sine', 170, 70, 0.55 * k, 0.09); } },
+    glove(k = 0.7) { if (ready()) { burst('lowpass', 900, 1.2, 0.8 * k, 0.07, { to: 260 }); burst('bandpass', 1500 + 500 * Math.max(0, k - 0.7), 1.5, 0.5 * k, 0.025); tone('sine', 170, 70, 0.55 * k, 0.09); } },
     whoosh() { if (ready()) burst('bandpass', 420, 1.4, 0.34, 0.16, { to: 1500, attack: 0.05 }); },
     release() { if (ready()) burst('bandpass', 900, 1, 0.07, 0.1, { to: 1800, attack: 0.03 }); },
     thud() { if (ready()) { burst('lowpass', 300, 1, 1.1, 0.14); tone('sine', 110, 48, 0.6, 0.18); } },
