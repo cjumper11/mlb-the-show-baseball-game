@@ -148,7 +148,7 @@ export function createPlayers(scene) {
         if (b < 1) for (let j = 0; j < N; j++) r.shown[j] = r.from[j] + (w[j] - r.from[j]) * b; else r.shown.set(w);
 
         // keep the pitch view clear: anyone between the lens and the plate dissolves
-        r.fadeIn = Math.min(1, r.fadeIn + dt / 0.22);
+        r.fadeIn = state.solid ? 1 : Math.min(1, r.fadeIn + dt / 0.22);
         let fade = r.fadeIn;
         // distant fielders are drawn slightly larger so they stay readable
         r.fig.grow = 1 + 0.32 * smooth(80, 270, Math.hypot(cam.x - x, cam.z - z));

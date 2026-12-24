@@ -11,6 +11,7 @@ const ORD = ['', '1st', '2nd', '3rd'];
 export const ordinal = (n) => ORD[n] ?? `${n}th`;
 const rate = (id, name) => `<p><span>${name}</span><span class="nd-bar"><s data-b="${id}"></s></span><span class="nd-num" data-n="${id}"></span></p>`;
 const HINTS = {
+  derby: 'Only <b>home runs</b> count. Any other swing is an out<i>|</i><b>10 outs</b> and you are done',
   rookie: 'Aim the circle at the <b>cross</b><i>|</i><b>Click</b> or <b>Space</b> when the ring closes on it',
   bat: '<b>Mouse</b> aim<i>|</i><b>Left click</b> or <b>Space</b> swing<i>|</i><b>Right click</b> or <b>Shift</b> power',
   pit: 'Pick a pitch and <b>aim with the mouse</b>. <b>Click</b> to start the meter, <b>click again</b> in the band',
@@ -98,7 +99,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
       let why = '';
       if (a) {
         const inches = (v) => `${Math.max(1, Math.round(Math.abs(v) * 12))} in`;
-        why = a.off < 0.5 ? 'Aim was on the ball' : Math.abs(a.dy) >= Math.abs(a.dx) ? `Aimed ${inches(a.dy)} too ${a.dy > 0 ? 'low' : 'high'}` : `Aimed ${inches(a.dx)} too far ${a.dx > 0 ? 'left' : 'right'}`;
+        why = a.off < 0.5 ? 'Aim was on the ball' : best ? 'Squared up' : Math.abs(a.dy) >= Math.abs(a.dx) ? `Aimed ${inches(a.dy)} too ${a.dy > 0 ? 'low' : 'high'}` : `Aimed ${inches(a.dx)} too far ${a.dx > 0 ? 'left' : 'right'}`;
       }
       if (!a && kind === 'miss') why = 'The ball was already past';
       const blame = !best && a && a.off > 1 && e.timing === 'good'; // timing was fine, so lead with the aim
@@ -152,7 +153,7 @@ export function createHud(root, { pitchTypes, onPitch, onPause, onMute }) {
       if (now >= timeOff && now >= readOff && s.batter) cls(hud, 'lefty', s.batter.hand === 'L');
       const wantTime = now < timeOff; show(time, wantTime);
       const teach = !wantTime && ((user === 'bat' && live && seenBat < 8) || (user === 'pitch' && pre && seenPit < 2));
-      if (teach) setHint(user === 'bat' ? (s.difficulty === 'rookie' && seenBat % 2 === 0 ? 'rookie' : 'bat') : 'pit');
+      if (teach) setHint(s.derby && (seenBat % 2 === 0 || s.difficulty !== 'rookie') ? 'derby' : user === 'bat' ? (s.difficulty === 'rookie' && (s.derby || seenBat % 2 === 0) ? 'rookie' : 'bat') : 'pit');
       show(hint, teach);
       cls(read, 'on', now < readOff); cls(call, 'on', now < callOff);
       show(skip, s.phase === 'result' && s.phaseT > 0.7 && !wantTime);

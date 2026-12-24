@@ -9,7 +9,7 @@ export const REPLAY_CSS = `
 .nd-replay{position:absolute;left:50%;top:1.1em;transform:translateX(-50%);display:flex;align-items:center;gap:.55em;font-size:1.35em;font-weight:800;padding:.35em .9em;opacity:0;transition:opacity .15s}
 .nd-replay i{width:.6em;height:.6em;border-radius:50%;background:#ff5a4d}
 .nd.replaying .nd-replay{opacity:1}.nd.replaying .nd-call,.nd.replaying .nd-card,.nd.replaying .nd-time{opacity:0!important}
-.nd.tall .nd-replay{top:7.2em}
+.nd.tall .nd-replay{top:10.6em;left:auto;right:1em;transform:none}
 `;
 
 export function createReplay(root, { players, ball, cam, fx, audio, hud, onParty }) {
@@ -104,7 +104,7 @@ export function createReplay(root, { players, ball, cam, fx, audio, hud, onParty
       if (shown < 0) { load(i); players.beforeStep(fake.actors); ball.beforeStep(fake.ball); shown = i; }
       while (shown < i) { load(shown); players.beforeStep(fake.actors); ball.beforeStep(fake.ball); shown++; load(shown); }
       clock += step / RATE;
-      if (!struck && i >= contact && shot === 0) { struck = true; ball.onContact(); ball.heat(1); fx.impact(at(contact, 0), at(contact, 1), at(contact, 2), 0.7, false); audio.crack(0.9); audio.barrel(0.7); }
+      if (!struck && i >= contact && shot === 0) { struck = true; ball.onContact(); ball.heat(0.3); fx.impact(at(contact, 0), at(contact, 1), at(contact, 2), 0.7, false); audio.crack(0.9); audio.barrel(0.7); }
       if (shot === 1) ball.heat(1);
       const u = (f - S.from) / (S.to - S.from), alpha = f - i;
       const b = fake.ball;

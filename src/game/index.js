@@ -9,6 +9,7 @@ import { addFatigue, createPitch, pitchMph, pitchPosition, pitchScatter } from '
 import { PCI_REACH, POWER_PCI, launchVelocity, resolveSwing, timingLabel, timingWindow, userPciRadius } from './batting.js';
 import { choosePitch, hitterReads, planSwing, setup } from './cpu.js';
 import { hotZones } from './scout.js';
+import { applyMoment, judgeMoment, momentById } from './moments.js';
 import { createDerby, derbyBatter, derbyLevel, derbyPitch, derbySettled, scoreDerby } from './derby.js';
 import { DUGOUT, FIELD_SPOTS, boxSpot, createActor, faceToward, leadSpot, moveToward, setAction } from './actors.js';
 import { carryBall, createPlay } from './play.js';
@@ -17,12 +18,13 @@ import {
 } from './rules.js';
 
 export { BASES, ZONE, FENCE_HEIGHT, fenceDistance, PITCH_TYPES } from './constants.js';
+export { MOMENTS } from './moments.js';
 
 const CPU_WAIT = 1.15, LATE_ANSWER = 0.35, OPENING_WAIT = 2.5, SETTLE_LIMIT = 4;
 const PITCH_IDS = new Set(PITCH_TYPES.map((p) => p.id));
 const PITCH_NAME = Object.fromEntries(PITCH_TYPES.map((p) => [p.id, p.name]));
 
-export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode = 'game' } = {}) {
+export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode = 'game', moment = null } = {}) {
   const timing = createTiming();
   const rng = createRng(seed);
   const base = DIFFICULTY[difficulty] ?? DIFFICULTY.veteran, level = mode === 'derby' ? derbyLevel(base) : base;
@@ -36,10 +38,11 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     ball: { x: 0, y: 4, z: -60, visible: false },
     pitch: null, guide: null, swing: null, actors: [], lastResult: null, winner: null,
     landing: null, reads: null, heat: null, boxScore: createBoxScore(teams), innings, difficulty, mode,
-    derby: mode === 'derby' ? createDerby() : null,
+    derby: mode === 'derby' ? createDerby() : null, moment: null,
   };
   const derby = state.derby;
   if (derby) teams.away.nextBatter = derbyBatter;
+  const clutch = mode === 'moment' ? momentById(moment) : null, tally = { strikeouts: 0, homers: 0 };
   let events = [];
   const emit = (e) => events.push(e);
 
@@ -153,6 +156,12 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
   }
   function finishResult() {
     if (derby) return derby.outs >= derby.limit ? endGame('away') : beginPrePitch(0.45);
+    if (clutch) {
+      const end = judgeMoment(clutch, state, tally);
+      if (!end) return beginPrePitch();
+      state.moment = { ...clutch, won: end === 'won' };
+      return endGame(end === 'won' ? 'away' : 'home');
+    }
     if (isWalkOff(state, innings)) return endGame('home');
     if (state.outs < 3) return beginPrePitch();
     const winner = winnerAfterHalf(state, innings);
@@ -273,6 +282,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
       state.outs++;
       creditBatter(state.boxScore, bat, batter, { ab: 1, k: 1 });
       creditPitcher(state.boxScore, field, { k: 1, outs: 1 });
+      tally.strikeouts++;
       emit({ type: 'strikeout', looking: !swing });
       emit({ type: 'out', kind: 'strikeout' });
       batterActor.leaving = true; batterActor.route = [DUGOUT[bat]];
@@ -321,6 +331,7 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     for (const s of res.scorers) creditBatter(box, bat, s, { r: 1 });
     creditPitcher(box, field, { h: hit ? 1 : 0, r: res.runs, outs: res.outs });
     if (hit) teams[bat].hits++;
+    if (res.bases === 4) tally.homers++;
     if (res.kind === 'error') teams[field].errors++;
     emit({ type: 'hitResult', text: res.text, distance: res.distance, exitVelo: res.exitVelo, kind: res.kind, runs: res.runs });
     endPlateAppearance();
@@ -395,8 +406,17 @@ export function createGame({ seed = 1, difficulty = 'veteran', innings = 3, mode
     if (s >= 1 && ball.visible) { ball.visible = false; setAction(p, 'catch', true); }
   }
 
-  startHalf(state);
-  beginHalf(false);
+  if (clutch) {
+    const on = applyMoment(state, clutch);
+    startHalf(state); beginHalf(false);
+    state.outs = clutch.outs; state.moment = { ...clutch, won: null };
+    if (clutch.tired) { state.pitcher.fatigue = clutch.tired; state.pitcher.pitchCount = Math.round(12 + clutch.tired * (45 + state.pitcher.stamina)); }
+    on.forEach((player, i) => {
+      if (!player) return;
+      const at = leadSpot(i + 1), a = createActor(player, 'runner', battingSide(state), at.x, at.z);
+      a.base = i + 1; state.bases[i] = player; state.actors.push(a);
+    });
+  } else { startHalf(state); beginHalf(false); }
   beginPrePitch(OPENING_WAIT);
 
   return {

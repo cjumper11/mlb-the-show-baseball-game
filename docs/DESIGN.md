@@ -60,7 +60,7 @@ game.state (stable object, mutated in place, read-only to view):
     actions: idle, ready, windup (release at actionT=1.0), swing, run, field, throw, catch, celebrate
   lastResult null or {text, detail}
   reads null or {pitchId: 0..1} while the user pitches: how ready the hitter is for each pitch
-  mode 'game'|'derby'; derby null or {outs, limit, homers, longest, total, streak, bestStreak, last}
+  mode 'game'|'derby'|'moment'; moment null or {id, name, text, ask, goal, won: null|true|false}; derby null or {outs, limit, homers, longest, total, streak, bestStreak, last}
   winner null|'away'|'home'
 Events {type,...}: pitchReleased{mph,pitchType}, swing{kind}, contact{exitVelo,launchAngle,quality 0..1},
   whiff, take, call{call:'ball'|'strike'|'foul', x,y, timing:null|'early'|'good'|'late', timingMs},

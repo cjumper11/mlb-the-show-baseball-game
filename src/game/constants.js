@@ -56,7 +56,7 @@ export const DIFFICULTY = {
     flight: 1.55, window: 0.08, pci: 0.57, assist: 0.32, guide: 'late',
     meterTime: 0.9, meterWindow: 0.05, userScatter: 1,
     cpuPitch: { scatter: 1, middle: 0.16, nibble: 0.65, waste: 1 },
-    cpuBat: { timing: 0.0235, place: 0.268, chase: 1, zoneSwing: 0 },
+    cpuBat: { timing: 0.0228, place: 0.262, chase: 1, zoneSwing: 0 },
   },
   legend: {
     flight: 1.25, window: 0.075, pci: 0.52, assist: 0.2, guide: null,

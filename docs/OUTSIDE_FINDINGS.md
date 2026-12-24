@@ -7,17 +7,17 @@ Labels: **[code]** read in the source, **[measured]** run and timed, **[sourced]
 
 Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" means it is on `claude/overnight-gameplay`, tested and ready to merge.
 
-1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: a player with average skill whose clicks land 80 ms late hits .161 on Rookie and .084 on Veteran, and nothing on screen can tell them it is their screen. `game/timing.js` now learns the steady part (median of the last 12 swings, 70% of it, at most 45 ms), saves it per device, and leaves the scatter alone. *Built.* 40 games a row, average player: [measured]
+1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. This may be the biggest reason hitting feels too hard: nothing on screen can tell a player that it is their screen. *Built and merged (`game/timing.js`): it takes off 70% of the steady part, up to 45 ms.* Average player, 40 games a row: [measured]
 
-   | Steady offset | Rookie before, after | Veteran before, after | Legend before, after |
+   | Clicks land late by | Veteran: off, 30 ms cap, 45 ms cap | Legend | Rookie |
    |---|---|---|---|
-   | none | .480, .469 | .352, .335 | .318, .296 |
-   | 50 ms late | .391, .384 | .200, .297 | .149, .255 |
-   | 80 ms late | .161, .333 | .084, .252 | .066, .175 |
+   | 0 ms | .363, .346, .352 | .286, .261, .266 | .435, .417, .443 |
+   | 50 ms | .199, .266, .300 | .162, .233, .259 | .369, .435, .421 |
+   | 80 ms | .062, .156, .249 | .066, .138, .190 | .142, .323, .353 |
 
-   The "none" row moves only within the noise of 40 games. It touches two lines of `startSwing`; `USER_LEAD` and the windows are unchanged. All three balance tests pass with it.
+   It gives nothing away to a player who has no offset, and mouse plus screen plus browser delay can pass 60 ms on ordinary equipment.
 2. **Make the first home run a moment.** Slow-motion swing, then the ball landing in the seats. *Built (replay).* [judgement; the best Claude-made baseball project also leads with replays]
-3. **A quick mode that starts in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* [measured]
+3. **Quick modes that start in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* **Clutch moments** are new: six fixed situations (last out with the bases loaded, a one-run save, and so on), one goal each, 20 to 90 seconds, with one star for Rookie, two for Veteran and three for Legend. An average player clears between a quarter and 60% on Rookie and 5 to 44% on Legend over 120 tries each, so stars mean something. *Built.* [measured]
 4. **Show the pitching duel.** The hitter already remembered pitches but the player could not see it, and random pitching worked as well as a plan. *Built (readiness bars and sequencing).* [measured]
    **And give each hitter a face.** Every hitter now has hot and cold parts of the strike zone, tinted red and blue while you aim. On Veteran, working the cold spots holds hitters to .256 with 32% strikeouts; feeding the hot ones gives up .359 with 11%. This keeps innings two and three different from the first, because each hitter needs his own plan. In the majors hitters gain steadily as a game goes on, about 13 points of wOBA each time through, with no sudden jump [sourced: [Brill and others](https://arxiv.org/pdf/2210.06724)], and tiring arms plus the hitter's memory already give this game that slope. *Built.* [measured]
 5. **Cut the dead time.** The ball in play is about a third of a game, with single waits up to 10 seconds and nothing to do. A press now runs the rest of the play fast; the longest wait fell to 5 seconds and games run 1 to 2 minutes shorter. *Built.* [measured]
@@ -32,6 +32,14 @@ Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" 
 11. **Rename the repository before sharing it.** See "The name" below. *Effort: minutes. The owner's decision.* [sourced]
 
 **Checked and fine as it is:** the computer's patience. Walks look rare (1.5% on Veteran), but it chases 29% of pitches off the plate there, 39% on Rookie and 19% on Legend, which is a sensible ladder. Walks are rare because the scripted pitcher throws strikes. No change needed. [measured, 60 games a level]
+
+**Tried and left out:** slower breaks from the box (roadmap 16). With acceleration 22 and a 0.4 s start, a speed-60 runner reaches first in 4.24 s instead of 3.92, which is right for the majors, but over 70 Veteran games double plays went from 29 to 49 and triples from 13 to 2, both further from real rates than now. [measured]
+
+**Playtest notes on the merged build (06:10 UTC):**
+- Fouls ignored timing: a right-handed hitter who was early hooked the ball foul to right field. Early swings now go foul to the pull side and late ones the other way. Fixed in `batting.js`, with a test. [measured]
+- The card can say "Perfect" in gold above "Aimed 8 in too far right" when the aim help covered the gap. On a perfect hit, show the aim line only when the aim was on the ball. *Yours, in `hud.timing`.*
+- Swing quality orders results the right way at every level: hits per ball in play run 54%, 36%, 21%, 13% on Veteran from squared-up to way off. Scripted near-perfect swings are hits about 60% of the time. [measured]
+- An average game takes 9 to 10 minutes at 6.1 to 6.9 seconds a pitch. An average Rookie player wins 80%. [measured]
 
 Bigger systems (fielding control, stealing, a season) should wait until the owner has played this version.
 
@@ -82,7 +90,7 @@ Only games whose makers say Claude wrote them.
 
 - **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
 - **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
-- **Timing that adapts to the player** (`game/timing.js`, two lines in `startSwing`, load and save in `view/index.js`). New tests in `test/timing.test.js`.
+- **Clutch moments** (`game/moments.js`, a branch in `finishResult` and in the start-up of `createGame`, `view/moments.js`, one title button). Item A of the roadmap without the daily seed. New tests in `test/moments.test.js`.
 - **Hot and cold zones** (`game/scout.js`, one factor in `planSwing`, `view/heat.js`). Tests in `test/pitching.test.js`.
 - **Bat and crowd sound** (`audio.js`, plus one line for the claps in `index.js`).
 
@@ -111,3 +119,14 @@ Only games whose makers say Claude wrote them.
 - **Changed on the way in:** saved timing uses a new key, `lag.*`, because an earlier build stored another format under `timing.*`.
 - **Added:** computer hitters chase and miss more with two strikes (roadmap 7), the crowd rises with a deep fly ball and hushes on two strikes or three balls, and the mitt pops harder on fast pitches (roadmap 9).
 - **Please start new work from `main`.** `src/view` is being tuned for smoothness, the timing card and player motion until about 11:30 UTC. Best next: independent playtests of the merged build (pacing, fairness, confusing moments), and small fixes in `src/game`.
+
+### Waiting for the fourth merge (on top of 9f45926, conflicts already resolved)
+
+- Clutch moments, the hot zones as one draw call, and fouls that follow the timing of the swing. All tests pass, and full games plus all six moments ran at 1280 x 720, 844 x 390 and 390 x 844 with your loading screen, without errors.
+
+### Fourth merge
+
+- **Taken, all of it:** clutch moments, hot zones in one draw call, fouls that follow the timing, and the "Perfect" note (a perfect hit with loose aim now says "Squared up").
+- **Added:** the timing card and hit read-out step down while a goal is shown, so they never overlap it.
+- **From an inside playtest:** a short hold when resuming mid-pitch, pause when the window loses focus, a derby hint and pause line, doubles and triples followed to the bag, a headline on the final play, and exit speed that falls as launch angle rises. Average player on Veteran: .317, home runs 3.5% of plate appearances.
+- **Freeze:** risky changes stop at 12:15 UTC, and the final build goes out by 13:30 UTC. Small, tested fixes are welcome until then.
