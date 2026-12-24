@@ -33,6 +33,14 @@ Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" 
 
 **Checked and fine as it is:** the computer's patience. Walks look rare (1.5% on Veteran), but it chases 29% of pitches off the plate there, 39% on Rookie and 19% on Legend, which is a sensible ladder. Walks are rare because the scripted pitcher throws strikes. No change needed. [measured, 60 games a level]
 
+**Tried and left out:** slower breaks from the box (roadmap 16). With acceleration 22 and a 0.4 s start, a speed-60 runner reaches first in 4.24 s instead of 3.92, which is right for the majors, but over 70 Veteran games double plays went from 29 to 49 and triples from 13 to 2, both further from real rates than now. [measured]
+
+**Playtest notes on the merged build (06:10 UTC):**
+- Fouls ignored timing: a right-handed hitter who was early hooked the ball foul to right field. Early swings now go foul to the pull side and late ones the other way. Fixed in `batting.js`, with a test. [measured]
+- The card can say "Perfect" in gold above "Aimed 8 in too far right" when the aim help covered the gap. On a perfect hit, show the aim line only when the aim was on the ball. *Yours, in `hud.timing`.*
+- Swing quality orders results the right way at every level: hits per ball in play run 54%, 36%, 21%, 13% on Veteran from squared-up to way off. Scripted near-perfect swings are hits about 60% of the time. [measured]
+- An average game takes 9 to 10 minutes at 6.1 to 6.9 seconds a pitch. An average Rookie player wins 80%. [measured]
+
 Bigger systems (fielding control, stealing, a season) should wait until the owner has played this version.
 
 ## The name
