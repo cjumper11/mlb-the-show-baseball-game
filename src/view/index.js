@@ -18,6 +18,7 @@ import { createQuality } from './quality.js';
 import { TOUCH_CSS, createTouch } from './touch.js';
 import { REPLAY_CSS, createReplay } from './replay.js';
 import { DERBY_CSS, createDerbyHud } from './derby.js';
+import { REPORT_CSS, createReport } from './report.js';
 
 const STEP = 1 / 120, CUT = 0.16, REPLAY_AT = 2.3;
 const DEFAULT_PITCHES = [['fastball', 'Fastball'], ['curveball', 'Curveball'], ['slider', 'Slider'], ['changeup', 'Changeup']].map(([id, name], i) => ({ id, name, key: String(i + 1) }));
@@ -29,7 +30,7 @@ export function createView(container, { constants }) {
   const nameOf = (id) => pitchTypes.find((p) => p.id === id)?.name ?? '';
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS + DERBY_CSS;
+  document.head.appendChild(document.createElement('style')).textContent = CSS + TOUCH_CSS + REPLAY_CSS + DERBY_CSS + REPORT_CSS;
   const canvas = el('<canvas class="nd-canvas" aria-label="Baseball field"></canvas>', container);
   const veil = el('<div class="nd-veil"></div>', container);
   const ui = el('<div class="nd"></div>', container);
@@ -73,6 +74,7 @@ export function createView(container, { constants }) {
   });
   hud.setMuted(audio.muted);
   const derbyHud = createDerbyHud(ui);
+  const report = createReport(nameOf);
   const replay = createReplay(ui, { players, ball, cam, fx, audio, hud, onParty: () => stadium.cheer(1) });
   const panels = createPanels(ui, { audio, onQuality: (q) => quality.set(q), onSound: mute, getSettings: () => ({ quality: quality.mode, muted: audio.muted }) });
   const input = createInput(canvas, {
@@ -104,7 +106,7 @@ export function createView(container, { constants }) {
   }
   function attach(g) {
     resetVisuals();
-    game = g; input.attach(g);
+    game = g; input.attach(g); report.reset();
     hud.root.hidden = false;
     cam.home(true);
     audio.bed(0.5);
@@ -147,6 +149,7 @@ export function createView(container, { constants }) {
     const s = game.state, userBats = s.userRole === 'bat', b = s.ball;
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
+      report.note(e, s, userBats);
       switch (e.type) {
         case 'pitchReleased': lastPitch = e; hit = null; inGlove = homer = false; ball.heat(0); audio.release(); hud.notePitch(s.userRole); touch.notePitch(); zone.clearCall(); break;
         case 'swing': audio.whoosh(); players.jam = 0; swingTint = s.swing ? (Math.abs(s.swing.err) <= 0.03 ? 'good' : s.swing.err < 0 ? 'early' : 'late') : 'good'; break;
@@ -277,7 +280,7 @@ export function createView(container, { constants }) {
       if (nowPlaying !== playing) { playing = nowPlaying; input.setEnabled(playing); }
       const live = playing && (s.phase === 'prePitch' || s.phase === 'windup' || s.phase === 'pitch');
       cls(canvas, 'bat', live && s.userRole === 'bat'); cls(canvas, 'aim', live && s.userRole === 'pitch');
-      if (s.phase === 'gameOver') { overT += dt; if (s.derby) { if (overT > 0.9) derbyHud.finish(s, () => view.onRematch?.(), () => showMenu(), (k) => audio.ui(k)); } else if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu()); }
+      if (s.phase === 'gameOver') { overT += dt; if (s.derby) { if (overT > 0.9) derbyHud.finish(s, () => view.onRematch?.(), () => showMenu(), (k) => audio.ui(k)); } else if (overT > 2) panels.gameOver(s, () => view.onRematch?.(), () => showMenu(), () => report.html(s)); }
     } else cam.update(frameDt, null, ball, null, false);
     fx.update(dt); stadium.update(uiClock, dt, reduced);
     quality.frame(frameDt, !s || (s.phase !== 'pitch' && s.phase !== 'windup'));

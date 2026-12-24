@@ -1,7 +1,31 @@
 # Outside findings
 
-Notes from an outside reviewer who did not write the game. Updated through the night; the ranked list goes at the top once testing is done.
+Notes from an outside reviewer who did not write the game. Updated through the night.
 Labels: **[code]** read in the source, **[measured]** run and timed, **[sourced]** from a linked source, **[judgement]** opinion.
+
+## Ranked: what would improve the game most
+
+Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" means it is on `claude/overnight-gameplay`, tested and ready to merge.
+
+1. **Learn each player's timing offset.** People are steady but carry a constant offset from their screen, mouse and habit, and the game reads it as being late. Keep a median of the last 12 swing errors inside 130 ms, move `USER_LEAD` by half of it, cap at 30 ms, save per device. Why first: it is the cheapest way to make hitting feel fair without widening the window. *Effort: small. Yours, it is hitting code.* [sourced, see "Real swing timing"]
+2. **Make the first home run a moment.** Slow-motion swing, then the ball landing in the seats. *Built (replay).* [judgement; the best Claude-made baseball project also leads with replays]
+3. **A quick mode that starts in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* [measured]
+4. **Show the pitching duel.** The hitter already remembered pitches but the player could not see it, and random pitching worked as well as a plan. *Built (readiness bars and sequencing).* [measured]
+5. **Cut the dead time.** The ball in play is about a third of a game, with single waits up to 10 seconds and nothing to do. A press now runs the rest of the play fast; the longest wait fell to 5 seconds and games run 1 to 2 minutes shorter. *Built.* [measured]
+6. **Tell the player what to change next game.** The final card now shows every swing on an early to late strip, one timing tip, the hardest hit, the best pitch, and suggests the next level after a comfortable win. *Built.* [judgement; it answers "why did I miss" across a game, not only one swing]
+7. **Settle the balance figure.** With an average player over 80 games a level (another seed set): Rookie .474, Veteran .346, Legend .276 for the player; win rates 86%, 54%, 30%. The order is right. The tests use one seed set and tight limits, so they pass or fail by luck. Use at least 200 games, or widen the limits by .02. *Effort: small. Yours.* [measured]
+8. **Give a reason to play again.** The best small games keep a running record. The final card now keeps wins and losses per level and the hardest hit ever, saved on the device; the derby keeps its best. *Built.* Next step if wanted: show the record on the title screen. *Effort: small.* [judgement]
+9. **A woodier bat.** `crack()` put most of its energy low and very high. It now centres on 500 to 1000 Hz and dies in half the time, as a real solid hit does. *Built. Nobody has listened to it, only measured it; undo it if it sounds worse.* [sourced and measured]
+10. **Hold frame rate on phones after the realism pass.** Smoothness is part of timing: a swing game that drops frames feels unfair before it looks bad. Start phones on Low or Medium and let quality rise, never the other way round. [judgement]
+11. **Rename the repository before sharing it.** See "The name" below. *Effort: minutes. The owner's decision.* [sourced]
+
+**Checked and fine as it is:** the computer's patience. Walks look rare (1.5% on Veteran), but it chases 29% of pitches off the plate there, 39% on Rookie and 19% on Legend, which is a sensible ladder. Walks are rare because the scripted pitcher throws strikes. No change needed. [measured, 60 games a level]
+
+Bigger systems (fielding control, stealing, a season) should wait until the owner has played this version.
+
+## The name
+
+The game itself uses invented teams and players, which is good. The repository name includes "MLB The Show", which belongs to a commercial series: its [official page](https://www.playstation.com/en-ca/games/mlb-the-show-23/) shows the name with a trademark sign and says league marks are used by permission. [GitHub's policy](https://docs.github.com/en/site-policy/content-removal-policies/github-trademark-policy) covers names that may mislead people about who is behind a project, and can ask for a change or suspend an account where the intent to mislead is clear. "night-duel-baseball" avoids the question. This is what the sources say, not legal advice.
 
 ## First pass (main at 4cc2580)
 
@@ -23,7 +47,7 @@ Labels: **[code]** read in the source, **[measured]** run and timed, **[sourced]
 
 **Sound.** From a physicist's estimate of real bats: a well-hit ball is an impulse of about half a millisecond centred near 500 Hz with almost no ringing; a mishit adds the bat's own hum at about 170 Hz for about 50 ms, with weaker parts at 550 and 1100 Hz. Fielders judge depth from that difference. [sourced: [Adair, Acoustical Society](https://acoustics.org/pressroom/httpdocs/141st/adair.html)] `clunk()` is already close (150 to 105 Hz). `crack()` leans high: its loudest band is 780 to 1400 Hz. Try moving the main band to 500 to 900 Hz with a shorter decay, and keep the bright part as a thin layer on top.
 
-**Pitching that stays interesting.** Players say the fun is the "cat-and-mouse" of upsetting timing and never attacking the same way twice, and that it goes stale when it is only following a meter. [sourced: [Operation Sports thread](https://forums.operationsports.com/forums/forum/baseball/mlb-the-show/954546-pitching-strategy)] The computer hitter here already remembers recent pitches (`familiarity` in `cpu.js`), but the player never sees it. See item 3 in the list below.
+**Pitching that stays interesting.** Players say the fun is the "cat-and-mouse" of upsetting timing and never attacking the same way twice, and that it goes stale when it is only following a meter. [sourced: [Operation Sports thread](https://forums.operationsports.com/forums/forum/baseball/mlb-the-show/954546-pitching-strategy)] The computer hitter here already remembers recent pitches (`familiarity` in `cpu.js`), but the player never sees it. See item 4 in the ranked list.
 
 ## What the best games made with Claude have in common
 
@@ -43,6 +67,10 @@ Only games whose makers say Claude wrote them.
 - **Home run derby** (`game/derby.js`, `view/derby.js`, a title button). Ten outs, every swing for power, best score saved per level. Bots with average timing hit a median of 7 on Rookie, 5 on Veteran and 4 on Legend; a round takes about two minutes. New tests in `test/derby.test.js`.
 
 - **Pitch sequencing you can see** (`game/cpu.js`, small HUD bars). A bar under each pitch shows how ready the hitter is for it, and changing speed and location now makes him miss more. Measured over 40 games a level: fastball up then something slow and low holds Veteran hitters to .267 with 30% strikeouts, while the same fastball down the middle gives up .494. Before the change, throwing pitches at random worked as well as setting them up. New tests in `test/pitching.test.js`.
+
+- **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
+- **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
+- **Bat sound** (`crack()` in `audio.js` only).
 
 **Balance warning for the lead:** `balance-veteran` allows an average player up to .360. Main passes with its seeds (.336) but measures .374 and .384 with two other sets of 80 games, so the true figure is about .365 and the test passes by luck. My pitching change shifts the seeds and lands on .361. Legend is the same (limit .310, now .320). I left the hitting code and the limits alone because you are retuning them.
 

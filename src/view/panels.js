@@ -74,10 +74,10 @@ export function createPanels(root, { audio, onQuality, onSound, getSettings }) {
       $(brk, '.nd-box').addEventListener('click', onSkip);
     },
     get hasBreak() { return !!brk; },
-    gameOver(state, onRematch, onMenu) {
+    gameOver(state, onRematch, onMenu, report) {
       if (over) return;
       const won = state.winner === 'away', a = state.teams.away, h = state.teams.home;
-      over = el(`<div class="nd-shade"><div class="nd-box" role="dialog" aria-label="Game over"><h2>${won ? 'You win' : 'You lose'}, ${Math.max(a.runs, h.runs)} to ${Math.min(a.runs, h.runs)}</h2><p class="sub">Final${state.inning !== (state.innings ?? 3) ? `, ${state.inning} innings` : ''}</p>${lineScore(state)}${boxScore(state)}<div class="nd-row"><button class="nd-btn go" data-k="rematch">Rematch</button><button class="nd-btn" data-k="menu">Change difficulty</button></div></div></div>`, root);
+      over = el(`<div class="nd-shade"><div class="nd-box" role="dialog" aria-label="Game over"><h2>${won ? 'You win' : 'You lose'}, ${Math.max(a.runs, h.runs)} to ${Math.min(a.runs, h.runs)}</h2><p class="sub">Final${state.inning !== (state.innings ?? 3) ? `, ${state.inning} innings` : ''}</p>${lineScore(state)}${report?.() ?? ''}${boxScore(state)}<div class="nd-row"><button class="nd-btn go" data-k="rematch">Rematch</button><button class="nd-btn" data-k="menu">Change difficulty</button></div></div></div>`, root);
       $(over, '[data-k=rematch]').addEventListener('click', () => { audio.ui('ok'); onRematch(); });
       $(over, '[data-k=menu]').addEventListener('click', () => { audio.ui(); onMenu(); });
       $(over, '[data-k=rematch]').focus();
