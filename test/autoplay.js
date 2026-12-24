@@ -12,8 +12,8 @@ export const USERS = {
 };
 const PITCHES = ['fastball', 'curveball', 'slider', 'changeup'];
 
-export function playGame({ seed, difficulty = 'veteran', user = USERS.average, innings = 3, onStep, onEvent, pitchPlan, maxSeconds = 7200 }) {
-  const game = createGame({ seed, difficulty, innings });
+export function playGame({ seed, difficulty = 'veteran', user = USERS.average, innings = 3, onStep, onEvent, pitchPlan, maxSeconds = 7200, mode, moment }) {
+  const game = createGame({ seed, difficulty, innings, mode, moment });
   const s = game.state, rng = createRng(seed * 7919 + 13);
   let seen = null, plan = null, meterStop = null, steps = 0;
   const max = maxSeconds / STEP;

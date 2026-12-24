@@ -17,7 +17,7 @@ Written before `docs/ROADMAP.md` existed, so it is an independent view. "Built" 
 
    It gives nothing away to a player who has no offset, and mouse plus screen plus browser delay can pass 60 ms on ordinary equipment.
 2. **Make the first home run a moment.** Slow-motion swing, then the ball landing in the seats. *Built (replay).* [judgement; the best Claude-made baseball project also leads with replays]
-3. **A quick mode that starts in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* [measured]
+3. **Quick modes that start in seconds.** A full game takes about 8 to 10 minutes, the derby about 2. *Built (derby).* **Clutch moments** are new: six fixed situations (last out with the bases loaded, a one-run save, and so on), one goal each, 20 to 90 seconds, with one star for Rookie, two for Veteran and three for Legend. An average player clears between a quarter and 60% on Rookie and 5 to 44% on Legend over 120 tries each, so stars mean something. *Built.* [measured]
 4. **Show the pitching duel.** The hitter already remembered pitches but the player could not see it, and random pitching worked as well as a plan. *Built (readiness bars and sequencing).* [measured]
    **And give each hitter a face.** Every hitter now has hot and cold parts of the strike zone, tinted red and blue while you aim. On Veteran, working the cold spots holds hitters to .256 with 32% strikeouts; feeding the hot ones gives up .359 with 11%. This keeps innings two and three different from the first, because each hitter needs his own plan. In the majors hitters gain steadily as a game goes on, about 13 points of wOBA each time through, with no sudden jump [sourced: [Brill and others](https://arxiv.org/pdf/2210.06724)], and tiring arms plus the hitter's memory already give this game that slope. *Built.* [measured]
 5. **Cut the dead time.** The ball in play is about a third of a game, with single waits up to 10 seconds and nothing to do. A press now runs the rest of the play fast; the longest wait fell to 5 seconds and games run 1 to 2 minutes shorter. *Built.* [measured]
@@ -83,6 +83,7 @@ Only games whose makers say Claude wrote them.
 - **Press to speed up a play** (`input.js`, one line in `index.js`). A click, Space, Enter or a tap on the field after the first second runs the rest of the play at 2.6 times speed.
 - **Final card report** (`view/report.js`, one hook in `onEvents`, one argument to `panels.gameOver`). New tests in `test/report.test.js`.
 - **Wider timing calibration** (two numbers in `view/calibrate.js`, the clamp in `setTimingShift`).
+- **Clutch moments** (`game/moments.js`, a branch in `finishResult` and in the start-up of `createGame`, `view/moments.js`, one title button). Item A of the roadmap without the daily seed. New tests in `test/moments.test.js`.
 - **Hot and cold zones** (`game/scout.js`, one factor in `planSwing`, `view/heat.js`). Tests in `test/pitching.test.js`.
 - **Bat and crowd sound** (`audio.js`, plus one line for the claps in `index.js`).
 
