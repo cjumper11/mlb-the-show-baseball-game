@@ -22,7 +22,7 @@ export function createCamera(reduced) {
   const keys = Object.keys(S), goal = { ...HOME };
   let mode = 'menu', menuT = 0, shake = 0, punch = 0, settled = false, playT = 0, back0 = false, fresh = false; // back0: fouled straight back, the camera stays put
   const bv = new THREE.Vector3(), bp = new THREE.Vector3(); // smoothed ball velocity, last ball position
-  const look = new THREE.Vector3(), ndc = new THREE.Vector3();
+  const focus = { x: 0, z: 0 }, look = new THREE.Vector3(), ndc = new THREE.Vector3();
   const setGoal = (g) => { for (const k of keys) goal[k] = g[k]; };
   const snap = () => { for (const k of keys) S[k].snap(goal[k]); };
   function apply(sy = 0) {
@@ -31,6 +31,7 @@ export function createCamera(reduced) {
     const fov = S.fov.x - punch;
     if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
+    const k = Math.min(0.9, 45 / Math.max(1, Math.hypot(S.lx.x - S.x.x, S.lz.x - S.z.x))); focus.x = S.lx.x + (S.x.x - S.lx.x) * k * 0.35; focus.z = S.lz.x + (S.z.x - S.lz.x) * k * 0.35;
   }
   let side = 1;
   function setHome() {
@@ -44,6 +45,8 @@ export function createCamera(reduced) {
 
   return {
     camera,
+    /** Ground point being watched, for things that follow the view. */
+    get focus() { return focus; },
     get mode() { return mode; },
     get atPlate() { return mode === 'home' && Math.abs(S.z.x - HOME.z) < 2.5 && Math.abs(S.y.x - HOME.y) < 2; },
     resize(aspect) { camera.aspect = aimCam.aspect = aspect; camera.updateProjectionMatrix(); setHome(); },

@@ -9,13 +9,27 @@ const TRAIL = 26, G = 32.17, H = 1 / 120;
 
 export function createBall(scene, fenceDistance) {
   const out = { x: 0, y: 0, z: 0, visible: false, sx: 0, sy: 0, sz: 0, landing: { active: false, x: 0, z: 0, t: 0 } };
-  const seam = canvasTexture(128, 64, (g) => {
-    g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 64); g.strokeStyle = '#d9534a'; g.lineWidth = 3;
-    g.beginPath(); for (let x = 0; x <= 128; x += 2) { const y = 32 + Math.sin((x / 128) * Math.PI * 4) * 16; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
-  });
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ map: seam, transparent: true }));
-  const rim = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: '#04070d', side: THREE.BackSide, transparent: true, opacity: 0.8 }));
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot('235,243,255'), transparent: true, depthWrite: false, opacity: 0.34 }));
+  // hide with the real figure-of-eight seam, stitch by stitch
+  const seam = canvasTexture(512, 256, (g, w, h) => {
+    g.fillStyle = '#f6f4ee'; g.fillRect(0, 0, w, h);
+    const at = (t) => { const A = 0.76, B = 0.24, x = A * Math.cos(t) + B * Math.cos(3 * t), y = A * Math.sin(t) - B * Math.sin(3 * t), z = 2 * Math.sqrt(A * B) * Math.sin(2 * t); return [(Math.atan2(y, x) / (2 * Math.PI) + 0.5) * w, (Math.acos(z) / Math.PI) * h]; };
+    g.lineCap = 'round';
+    for (let i = 0; i < 216; i++) {
+      const [x, y] = at((i / 216) * 2 * Math.PI), [x2, y2] = at(((i + 1) / 216) * 2 * Math.PI); if (Math.abs(x2 - x) > 60) continue;
+      const l = Math.hypot(x2 - x, y2 - y) || 1, tx = (x2 - x) / l, ty = (y2 - y) / l;
+      g.strokeStyle = '#cfcac0'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+      g.strokeStyle = '#c4302b'; g.lineWidth = 2.6; if (i % 2) for (const s of [-1, 1]) { g.beginPath(); g.moveTo(x + tx * 2, y + ty * 2); g.lineTo(x - tx * 4 - ty * s * 9, y - ty * 4 + tx * s * 9); g.stroke(); }
+    }
+  }, { anisotropy: 8 });
+  // always bright, whatever the light: only a gentle shade on the underside gives it form
+  const skin = new THREE.MeshBasicMaterial({ map: seam, transparent: true, toneMapped: false, fog: false });
+  skin.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vN2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvN2=normalize(mat3(modelMatrix)*position);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vN2;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb*=mix(.62,1.04,smoothstep(-.9,.45,dot(normalize(vN2),normalize(vec3(-.45,.8,.45)))));');
+  };
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), skin);
+  const rim = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: '#04070d', side: THREE.BackSide, transparent: true, opacity: 0.6, fog: false }));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot('235,243,255'), transparent: true, depthWrite: false, opacity: 0.3, toneMapped: false, fog: false }));
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: softDot('0,0,0'), transparent: true, depthWrite: false, opacity: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }));
   halo.renderOrder = 18; rim.renderOrder = 19; ball.renderOrder = 20; shadow.renderOrder = 3;
 
@@ -35,7 +49,7 @@ export function createBall(scene, fenceDistance) {
   trail.frustumCulled = false; trail.renderOrder = 17;
 
   // landing marker: two rings, closing in as the ball comes down
-  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd85a', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd85a', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
   const inner = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2), ringMat);
   const outer = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), ringMat);
   inner.renderOrder = outer.renderOrder = 4; inner.visible = outer.visible = false;
@@ -109,7 +123,7 @@ export function createBall(scene, fenceDistance) {
         // Gently enlarged with distance so it never falls below a few pixels.
         const d = camera.position.distanceTo(ball.position.set(x, y, z));
         const r = 0.13 + d * 0.0021 + Math.max(0, d - 70) * 0.0018;
-        ball.scale.setScalar(r); rim.position.copy(ball.position); rim.scale.setScalar(r * 1.22);
+        ball.scale.setScalar(r); rim.position.copy(ball.position); rim.scale.setScalar(r * 1.13);
         halo.position.copy(ball.position); halo.scale.setScalar(r * 7);
         ball.rotation.x = -t * 24; ball.rotation.z = 0.5;
         const g = moundHeight(x, z), hgt = Math.max(0, y - g);

@@ -15,6 +15,7 @@ import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { createPanels } from './panels.js';
 import { createInput } from './input.js';
+import { createLighting } from './lighting.js';
 import { createQuality } from './quality.js';
 import { TOUCH_CSS, createTouch } from './touch.js';
 import { REPLAY_CSS, createReplay } from './replay.js';
@@ -42,19 +43,19 @@ export function createView(container, { constants }) {
     throw err;
   }
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#050912');
-  scene.add(new THREE.HemisphereLight('#c9d8ff', '#4a5a44', 1.55));
-  const key = new THREE.DirectionalLight('#fff6e6', 1.9); key.position.set(-80, 120, 90); scene.add(key);
-  const rim = new THREE.DirectionalLight('#cfe0ff', 1.15); rim.position.set(110, 130, -190); scene.add(rim);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.22;
+  const lighting = createLighting(renderer, scene);
+  scene.fog = new THREE.FogExp2('#1d2942', 0.00062); // night air over a lit park
 
   const field = createField(scene, constants.fenceDistance, constants.BASES);
-  const stadium = createStadium(scene, constants);
+  const stadium = createStadium(renderer, scene, constants);
   const players = createPlayers(scene);
   const ball = createBall(scene, constants.fenceDistance);
   const zone = createZone(scene, constants.ZONE);
   const fx = createFx(scene, reduced);
   const cam = createCamera(reduced);
   const audio = createAudio();
-  const quality = createQuality(renderer, { field, stadium });
+  const quality = createQuality(renderer, { field, stadium, lighting, players });
 
   let game = null, menuCb = null, paused = false, steps = 0, clock = 0, uiClock = 0, lastPhase = '', lastRole = '', prevMeter = 0, playing = false, hurry = false; // hurry: the user pressed on, so the rest of this play runs fast
   let slowT = 0, slowDur = 1, slowTo = 1, overT = 0, hit = null, lastPitch = null, inGlove = false, homer = false, queued = false, cutT = 0, cutTo = 'home', veilShown = 0;
@@ -276,7 +277,7 @@ export function createView(container, { constants }) {
       if (cutT > 0) { const was = cutT; cutT = Math.max(0, cutT - dt); if (was > CUT && cutT <= CUT) { if (cutTo === 'trot') cam.trot(); else cam.home(true); } }
       const v = Math.round((1 - Math.abs(cutT / CUT - 1)) * 50) / 50; if (v !== veilShown) { veilShown = v; veil.style.opacity = v; }
       cam.update(dt * Math.max(view.timeScale, 0.06), s, ball, findNear(s), homer, cutT > CUT, cam.mode === 'trot' ? hitterOf(s) : null);
-      ball.hold(players.render(s, alpha, gdt, clock, cam.camera.position, ball), gdt);
+      ball.hold(players.render(s, alpha, gdt, clock, cam.camera, ball), gdt);
       fx.swing(players.barrel, SWING_COLOUR[swingTint], dt);
       zone.update(s, dt, cam.atPlate);
       hud.update(s, uiClock, s.meter.active ? lerp(prevMeter, s.meter.value, alpha) : s.meter.value, queued && !s.meter.active);
@@ -290,6 +291,9 @@ export function createView(container, { constants }) {
     } else cam.update(frameDt, null, ball, null, false);
     fx.update(dt); stadium.update(uiClock, dt, reduced);
     quality.frame(frameDt, !s || (s.phase !== 'pitch' && s.phase !== 'windup'));
+    if (!s || (s.phase !== 'pitch' && s.phase !== 'windup' && s.phase !== 'inPlay')) players.warm();
+    // shadow maps cover plate to mound while pitching, and the area around the ball once it is hit
+    if (replay.showing) replay.aim(lighting); else if (cam.mode === 'home' || !s) lighting.aim(0, -27, 41); else if (cam.mode === 'trot') { const h = hitterOf(s); lighting.aim(h?.x ?? 0, h?.z ?? 0, 16); } else lighting.aim(cam.focus.x, cam.focus.z, 62);
     renderer.render(scene, cam.camera);
   }
   return view;
